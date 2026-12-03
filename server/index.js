@@ -7,6 +7,9 @@ const configRoutes = require('./routes/config');
 const pontoRoutes = require('./routes/ponto');
 const financeiroRoutes = require('./routes/financeiro');
 const tarefasRoutes = require('./routes/tarefas');
+const { pool } = require('./db');
+const { exigirAuth, exigirPapel } = require('./auth');
+const { registrarDiagnostico } = require('./diagnostico');
 const calendarioRoutes = require('./routes/calendario');
 const sociosRoutes = require('./routes/socios');
 
@@ -35,6 +38,7 @@ app.use('/api/badges', require('./routes/badges'));
 app.use('/api/presencas', require('./routes/presencas'));
 app.use('/api/reveillon', require('./routes/reveillon'));
 app.use('/api/whatsapp', require('./routes/whatsapp'));
+registrarDiagnostico(app, { pool, exigirAuth, exigirPapel });
 
 app.use((err, req, res, next) => {
   console.error(err);

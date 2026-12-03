@@ -179,6 +179,11 @@
   .conteudo h2 { margin-top: 0; }
   .placeholder { color: var(--texto-fraco); }
 
+  /* ---------- Diagnóstico ---------- */
+  .diagnostico-item { display: flex; gap: 10px; align-items: flex-start; padding: 7px 0; border-bottom: 1px solid var(--borda); font-size: .9rem; }
+  .diagnostico-item:last-child { border-bottom: none; }
+  .diagnostico-rotulo { flex: 0 0 170px; font-weight: 600; }
+
   /* ---------- Configurações ---------- */
   .secao { background: var(--superficie); border: 1px solid var(--borda); border-radius: var(--radius); padding: 18px; margin-bottom: 20px; }
   .secao h3 { margin-top: 0; }
@@ -675,6 +680,10 @@
     iniMsg: null,
     configAbas: [],
     configMatriz: [],
+
+    // diagnóstico (Configurações) — não carrega sozinho, só sob pedido
+    diagnosticoCarregando: false,
+    diagnosticoItens: [],
 
     // bater ponto
     pontoCarregado: false,
@@ -3352,6 +3361,29 @@
       <div class="secao">
         <h3>Permissões por cargo</h3>
         ${tabelaPermissoes}
+      </div>
+      ${viewSecaoDiagnostico()}`;
+  }
+
+  // ---------- diagnóstico ----------
+  const ICONE_DIAGNOSTICO = { bem: '✅', atencao: '⚠️', problema: '🛑' };
+
+  function viewSecaoDiagnostico() {
+    const itens = state.diagnosticoItens.map((i) => `
+      <div class="diagnostico-item">
+        <span class="diagnostico-rotulo">${ICONE_DIAGNOSTICO[i.ok] || ''} ${esc(i.item)}</span>
+        <span>${esc(i.texto)}</span>
+      </div>`).join('');
+
+    return `
+      <div class="secao">
+        <h3>Diagnóstico</h3>
+        <p class="placeholder">Confere banco de dados, espaço em disco, cópia de segurança, erros recentes e memória — útil pra saber se está tudo bem numa máquina que fica ligada sem ninguém olhando.</p>
+        <div class="linha-form">
+          <button class="botao" data-action="verificar-diagnostico" ${state.diagnosticoCarregando ? 'disabled' : ''}>${state.diagnosticoCarregando ? 'Verificando…' : 'Verificar agora'}</button>
+          <button class="botao" data-action="baixar-relatorio-diagnostico">Baixar relatório pro suporte</button>
+        </div>
+        ${itens ? `<div style="margin-top:14px;">${itens}</div>` : ''}
       </div>`;
   }
 
@@ -3477,6 +3509,12 @@
 
     const btnSalvarPermissoes = document.querySelector('[data-action="salvar-permissoes"]');
     if (btnSalvarPermissoes) btnSalvarPermissoes.addEventListener('click', salvarPermissoes);
+
+    const btnVerificarDiagnostico = document.querySelector('[data-action="verificar-diagnostico"]');
+    if (btnVerificarDiagnostico) btnVerificarDiagnostico.addEventListener('click', verificarDiagnostico);
+
+    const btnBaixarRelatorio = document.querySelector('[data-action="baixar-relatorio-diagnostico"]');
+    if (btnBaixarRelatorio) btnBaixarRelatorio.addEventListener('click', baixarRelatorioDiagnostico);
 
     document.querySelectorAll('[data-pt]').forEach((el) => {
       el.addEventListener('click', () => acaoPonto(el));
@@ -3651,6 +3689,7 @@
       eventosProximos: [], eventosCarregado: false,
       sociosCarregado: false, sociosBusca: '', sociosFiltroClube: 'cepe_atpn', sociosFiltroStatus: 'todos', sociosMsg: null, sociosMsgResumo: null,
       sociosLista: [], sociosTotal: 0, sociosResumo: [], sociosExpandidoId: null, sociosDetalhe: null,
+      diagnosticoCarregando: false, diagnosticoItens: [],
     });
     carregarCargos().then(render);
   }
@@ -4419,6 +4458,34 @@
       linha.abas.forEach((a) => itens.push({ cargoId: linha.cargoId, aba: a.aba, permitido: a.permitido }));
     });
     await api('/config/permissoes', { method: 'PUT', body: { itens } });
+  }
+
+  // ---------- diagnóstico ----------
+  async function verificarDiagnostico() {
+    state.diagnosticoCarregando = true;
+    render();
+    try {
+      const resposta = await api('/diagnostico');
+      state.diagnosticoItens = resposta.itens;
+    } catch (err) {
+      avisar(err.message);
+    }
+    state.diagnosticoCarregando = false;
+    render();
+  }
+
+  async function baixarRelatorioDiagnostico() {
+    try {
+      const resp = await fetch(`${API_BASE}/diagnostico/relatorio`, { headers: { Authorization: `Bearer ${state.token}` } });
+      if (!resp.ok) throw new Error('Falha ao gerar relatório');
+      const url = URL.createObjectURL(await resp.blob());
+      const a = document.createElement('a');
+      a.href = url; a.download = 'relatorio-suporte.txt';
+      document.body.appendChild(a); a.click(); a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      avisar(err.message);
+    }
   }
 
   // ---------- despesas: compra, boleto, conta, pagamento (com foto) ----------
