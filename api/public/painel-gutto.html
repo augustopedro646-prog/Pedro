@@ -1,7 +1,8 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="pt-BR" translate="no">
 <head>
 <meta charset="utf-8">
+<meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Loja Gutto</title>
 <meta name="theme-color" content="#E8664A">
@@ -435,6 +436,7 @@
   </aside>
 
   <main id="conteudo">
+    <div id="faixa-notas"></div>
     <div class="view page" id="view-inicio">
       <h1 class="titulo">Início</h1>
       <p class="sub" id="inicio-ola">Resumo de hoje</p>
@@ -915,9 +917,10 @@
       } else if (view === 'compras') {
         state.compras = await api('/compras');
       } else if (view === 'fluxo') {
-        const [fluxo, contas] = await Promise.all([api('/fluxo?mes=' + state.mesFluxo),
-          api('/contas-pagar' + (state.contasFiltro === 'pagas' ? '?status=pagas&mes=' + state.mesFluxo : ''))]);
-        state.fluxo = fluxo; state.contas = contas;
+        const [fluxo, contas, abertas] = await Promise.all([api('/fluxo?mes=' + state.mesFluxo),
+          api('/contas-pagar' + (state.contasFiltro === 'pagas' ? '?status=pagas&mes=' + state.mesFluxo : '')),
+          state.contasFiltro === 'pagas' ? api('/contas-pagar') : null]);
+        state.fluxo = fluxo; state.contas = contas; state.contasAbertas = (abertas || contas).contas || [];
       } else if (view === 'equipe') {
         state.equipe = await api('/equipe');
       } else if (view === 'configuracoes') {
@@ -1053,6 +1056,7 @@
     fecharModal(); fecharCamada('modal-topo');
     document.getElementById('livro-caixa').innerHTML = '';
     clearInterval(timerPedidos); timerPedidos = null; state.ultimoPedidoVisto = null;
+    clearInterval(timerAoVivo); timerAoVivo = null; document.getElementById('faixa-notas').innerHTML = '';
     // Dados da pessoa que saiu não ficam pra quem entrar depois (ex.: Caixa veria o ponto de todos).
     Object.assign(state, { logado: null, token: null, loginStep: 'cargo', loginCargo: null, loginPessoaId: null, loginPin: '',
       cart: [], cliente: null, pagamentos: [], view: 'inicio',
@@ -2805,6 +2809,42 @@
     clearInterval(timerPedidos);
     verificarPedidosNovos();
     timerPedidos = setInterval(verificarPedidosNovos, 20000);
+    clearInterval(timerAoVivo);
+    verificarNotasFiscais();
+    timerAoVivo = setInterval(atualizarAoVivo, 15000);
+  }
+  // Igual ao Jabá: as vendas feitas em outro aparelho (celular, outro computador) aparecem sozinhas no
+  // Início e na aba Vendas a cada 15 s, e a faixa da nota fiscal é conferida a cada minuto.
+  let timerAoVivo = null, ultimaChecagemNotas = 0;
+  function editandoAgora() { const a = document.activeElement; return !!(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)); }
+  function janelaAberta() { return document.getElementById('modal').style.display === 'flex' || document.getElementById('modal-topo').style.display === 'flex'; }
+  async function atualizarAoVivo() {
+    if (!state.logado || document.hidden) return;
+    if (Date.now() - ultimaChecagemNotas > 60000) verificarNotasFiscais();
+    if (janelaAberta() || editandoAgora()) return;
+    try {
+      if (state.view === 'inicio') {
+        const [vendas] = await Promise.all([api('/vendas?periodo=hoje'), carregarCaixa()]);
+        state.vendasHoje = vendas;
+        if (state.view === 'inicio' && !janelaAberta() && !editandoAgora()) renderInicio();
+      } else if (state.view === 'vendas') {
+        await carregarVendasLista();
+      }
+    } catch (e) { /* sem rede agora: tenta no próximo ciclo */ }
+  }
+  async function verificarNotasFiscais() {
+    ultimaChecagemNotas = Date.now();
+    const el = document.getElementById('faixa-notas');
+    if (!state.logado) { el.innerHTML = ''; return; }
+    let d;
+    try { d = await api('/notas-fiscais/problemas'); } catch (e) { return; }
+    if (!d || !d.total) { el.innerHTML = ''; return; }
+    const lista = d.vendas.slice(0, 3).map(v => 'venda ' + numeroVenda(v.id) + ' ' + fmt(v.total) + ' (' + dataHora(v.criado_em).replace(',', '') + ')').join(', ') + (d.total > 3 ? ' e mais ' + (d.total - 3) : '');
+    const causa = d.token && d.token.ok === false
+      ? ' A Focus NFe está recusando o token de acesso: nenhuma nota sai até corrigir (avise quem cuida do sistema).'
+      : ' O sistema tenta de novo sozinho; se continuar, abra a venda e use "emitir NFC-e".';
+    el.innerHTML = `<div class="aviso-caixa" role="button" id="faixa-notas-btn" style="display:block;cursor:pointer;margin:12px 16px 0">🧾 <b>${d.total} venda${d.total === 1 ? '' : 's'} sem NFC-e</b>: ${esc(lista)}.${esc(causa)} <u>Ver vendas</u></div>`;
+    document.getElementById('faixa-notas-btn').onclick = () => { state.vendasPeriodo = '7dias'; state.vendasLista = null; irPara('vendas'); };
   }
   async function verificarPedidosNovos() {
     if (!state.logado) return;
@@ -4378,7 +4418,18 @@
     const f = state.fluxo;
     if (!f) { el.innerHTML = '<div class="carregando">Carregando...</div>'; return; }
     const maxForma = Math.max(1, ...f.porForma.map(x => x.total));
+    // Contas a pagar em aberto dos 2 meses seguintes (igual ao Jabá: o aviso aparece no mês que está vendo).
+    const proxMeses = [1, 2].map(n => { const d = new Date(state.mesFluxo + '-01T12:00:00Z'); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 7); });
+    const futuras = {};
+    (state.contasAbertas || []).filter(c => proxMeses.includes(String(c.vencimento).slice(0, 7))).forEach(c => {
+      const m = String(c.vencimento).slice(0, 7); (futuras[m] = futuras[m] || { n: 0, t: 0 }); futuras[m].n++; futuras[m].t = round2(futuras[m].t + Number(c.valor));
+    });
+    const avisoFuturas = Object.keys(futuras).sort().map(m => `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+      <div><b>${nomeMes(m)}</b> — ${futuras[m].n} conta${futuras[m].n === 1 ? '' : 's'} a pagar · <b>${fmt(futuras[m].t)}</b></div>
+      <button class="link-btn" data-fluxo-mes="${m}">ver o mês →</button></div>`).join('');
     el.innerHTML = `
+      ${avisoFuturas ? `<div class="aviso-caixa" style="display:flex;flex-direction:column;align-items:stretch;gap:6px;font-weight:400;margin-bottom:14px" id="fluxo-proximas">📅 Já tem conta lançada pros próximos meses:${avisoFuturas}
+        <button class="link-btn" style="align-self:flex-start" id="fluxo-ver-contas">ver todas em Contas a pagar</button></div>` : ''}
       <div class="stats-row">
         <div class="stat-card"><div class="stat-label">Receita (vendas)</div><div class="stat-valor valor-ok">${fmt(f.receita)}</div></div>
         <div class="stat-card"><div class="stat-label">Despesas</div><div class="stat-valor valor-neg">${fmt(f.totalDespesas)}</div></div>
@@ -4399,6 +4450,9 @@
         </div>
       </div>`;
     document.getElementById('btn-nova-despesa').onclick = abrirNovaDespesa;
+    el.querySelectorAll('[data-fluxo-mes]').forEach(b => b.onclick = () => { state.mesFluxo = b.dataset.fluxoMes; state.fluxo = null; render(); carregarDadosDaView('fluxo'); });
+    const bvc = document.getElementById('fluxo-ver-contas');
+    if (bvc) bvc.onclick = () => { state.fluxoAba = 'contas'; render(); };
     el.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
       const d = f.despesas.find(x => x.id === b.dataset.del);
       if (!confirm('Excluir a despesa "' + d.descricao + '" de ' + fmt(d.valor) + '?' + (d.compra_id ? '\n(A entrada de nota continua registrada; só sai do fluxo.)' : ''))) return;

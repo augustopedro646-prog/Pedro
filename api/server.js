@@ -34,6 +34,8 @@ app.disable('x-powered-by');
 app.use(seguranca.cabecalhos);
 app.use(seguranca.filtroInternet); // pela internet (túnel), só o site da loja — ver seguranca.js
 app.use(cors());
+// Como no Jabá: compacta as respostas (o painel tem ~400 KB) — abre bem mais rápido no celular pela internet.
+app.use(require('compression')());
 // Só a leitura de nota recebe arquivo grande (fotos/PDF em base64); o resto fica no limite pequeno.
 const jsonPadrao = express.json({ limit: '1mb' });
 app.use((req, res, next) => (req.path.endsWith('/compras/ler-nota') || req.path.endsWith('/imprimir') || req.path.endsWith('/produtos/importar-planilha') || /\/produtos\/[^/]+\/fotos$/.test(req.path) ? next() : jsonPadrao(req, res, next)));
@@ -3560,6 +3562,23 @@ async function rodarPagamentosPendentes() {
     `SELECT id, loja_id FROM pedidos_online WHERE status = 'cancelado' AND pago_online AND pag_status = 'expirado'
        AND atualizado_em > now() - interval '3 hours' ORDER BY atualizado_em DESC LIMIT 30`);
   for (const p of expirados) await sincronizarPagamento(p.loja_id, p.id).catch((e) => console.error('Pedido expirado ' + p.id + ':', e.message));
+}
+
+/* ---------- Vigilância da NFC-e (igual ao Jabá) ---------- */
+// Vendas sem nota autorizada nos últimos 7 dias + se a Focus está recusando o token (faixa vermelha do painel).
+app.get('/api/lojas/:lojaId/notas-fiscais/problemas', qualquer, rota(async (req, res) => {
+  res.json(await fiscal.problemasFiscais(req.lojaId));
+}));
+// A cada 10 min: testa o token e tenta de novo as notas com erro das últimas 24 h (nunca derruba o servidor).
+async function vigiarNotasFiscais() {
+  try {
+    const { rows } = await pool.query('SELECT id FROM lojas');
+    for (const l of rows) await fiscal.retentarNotasComErro(l.id);
+  } catch (e) { console.error('Vigilância da NFC-e falhou:', e.message); }
+}
+if (process.env.NODE_ENV !== 'test') {
+  setTimeout(vigiarNotasFiscais, Number(process.env.NFCE_VIGIA_INICIO_MS) || 60 * 1000).unref();
+  setInterval(vigiarNotasFiscais, Number(process.env.NFCE_VIGIA_INTERVALO_MS) || 10 * 60 * 1000).unref();
 }
 
 /* ---------- WhatsApp (painel → serviço bot-whatsapp) ---------- */

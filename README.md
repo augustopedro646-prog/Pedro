@@ -390,6 +390,11 @@ com a contadora.
   contadora (nota de devolução).
 - Troca/devolução não mexe na NFC-e original. O vale-troca é controle interno da loja; se a
   contadora pedir nota de devolução pra isso, é à parte.
+- **Vigilância** (veio do Jabá): a cada 10 minutos o servidor tenta de novo, sozinho, as notas das
+  últimas 24 h que deram erro ou ficaram pendentes (e, com emissão automática, as vendas que ficaram
+  sem nota). Se ainda tiver venda sem nota, aparece uma **faixa no topo do painel** com as vendas;
+  se o problema for o token da Focus NFe recusado, a faixa diz isso (nenhuma nota sai até corrigir
+  o `api\.env`).
 
 ## Bater ponto com Face ID
 
@@ -511,6 +516,8 @@ Cada bloco tem **Baixar planilha** (abre direto no Excel).
 - **Pagar** lança a despesa no Fluxo de caixa na data do pagamento (com juros/desconto, ajuste o
   valor). Lançou errado? "Desfazer" em "Pagas" tira a despesa e a conta volta a ficar em aberto.
 - O **Início** avisa as vencidas, as que vencem hoje e as dos próximos 7 dias (só Administrador).
+- No **Fluxo de caixa**, o mês que você está vendo avisa as contas já lançadas pros 2 meses
+  seguintes (quantas e o total), com atalho pra ver o mês.
 
 ## Domínio (site da loja na internet)
 

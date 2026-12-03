@@ -269,4 +269,78 @@ async function cancelar(lojaId, vendaId, justificativa) {
   return { ...nota, erroCancelamento: msg };
 }
 
-module.exports = { emitir, cancelar, montarPayload, configFiscal, faltandoNoServidor, ambiente, cpfValido, gtinParaNota, ErroFiscal };
+/* ---------- Vigilância (igual ao Jabá, 28/10/2026) ---------- */
+// No Jabá o token da Focus ficou inválido 3 dias e ninguém soube. Agora o servidor testa o token e
+// tenta de novo sozinho as notas que falharam; o painel mostra uma faixa quando ainda tem venda sem nota.
+
+// Testa o token sem criar nada: consulta uma referência que não existe (404 = token aceito).
+// A resposta fica guardada 5 min: vários aparelhos conferindo a faixa não viram uma chamada por minuto cada.
+let sondaGuardada = null;
+async function sondarToken() {
+  if (faltandoNoServidor().length) return { ok: null, motivo: 'NFC-e não configurada no servidor' };
+  if (sondaGuardada && Date.now() - sondaGuardada.em < 5 * 60 * 1000) return sondaGuardada.resultado;
+  let resultado;
+  try {
+    const r = await chamarFocus('GET', '/v2/nfce/gutto-sonda-token');
+    resultado = r.http === 401 || r.http === 403 ? { ok: false, motivo: 'A Focus NFe recusou o token de acesso' } : { ok: true };
+  } catch (e) { return { ok: null, motivo: 'Sem resposta da Focus NFe (' + e.message + ')' }; }
+  sondaGuardada = { em: Date.now(), resultado };
+  return resultado;
+}
+
+async function lojaPronta(lojaId) {
+  if (faltandoNoServidor().length) return null;
+  const { rows } = await pool.query('SELECT fiscal_cfop, fiscal_csosn, nfce_automatica FROM lojas WHERE id = $1', [lojaId]);
+  const l = rows[0];
+  if (!l || !/^\d{4}$/.test(l.fiscal_cfop || '') || !/^\d{3}$/.test(l.fiscal_csosn || '')) return null;
+  return { automatica: !!l.nfce_automatica };
+}
+
+// Tenta de novo as notas com erro/pendentes das últimas 24 h (depois disso, transmitir é irregular:
+// só manual, avisando a contadora). Com emissão automática, também as vendas que ficaram sem nota.
+// Rejeitada (dado errado) não é retentada sozinha. No máximo 5 por vez e 6 tentativas por venda.
+// Vendas que falharam aqui mesmo, antes de virar nota (ex.: produto sem NCM): no máximo 3 tentativas
+// automáticas, pra não ocupar a fila das outras a cada 10 min. A faixa do painel continua mostrando.
+const falhasSemNota = new Map();
+async function retentarNotasComErro(lojaId) {
+  const cfg = await lojaPronta(lojaId);
+  if (!cfg) return { feitas: 0 };
+  const sonda = await sondarToken();
+  if (sonda.ok !== true) return { feitas: 0, token: sonda };
+  const { rows } = await pool.query(
+    `SELECT v.id, n.cpf FROM vendas v LEFT JOIN notas_fiscais n ON n.venda_id = v.id
+     WHERE v.loja_id = $1 AND NOT v.cancelada AND v.total > 0 AND v.criado_em > now() - interval '24 hours' AND v.criado_em < now() - interval '2 minutes'
+       AND NOT (v.id = ANY($3::text[]))
+       AND (
+         (n.id IS NOT NULL AND n.tentativas < 6 AND n.atualizado_em < now() - interval '10 minutes' AND n.status IN ('erro', 'pendente'))
+         OR (n.id IS NULL AND $2)
+       )
+     ORDER BY v.criado_em LIMIT 5`, [lojaId, cfg.automatica, [...falhasSemNota].filter(([, n]) => n >= 3).map(([id]) => id)]);
+  let feitas = 0;
+  for (const v of rows) {
+    try { await emitir(lojaId, v.id, v.cpf || null); feitas++; falhasSemNota.delete(v.id); } catch (e) {
+      console.error('Retentativa da NFC-e (venda ' + v.id + '):', e.message);
+      const { rows: n } = await pool.query('SELECT 1 FROM notas_fiscais WHERE venda_id = $1', [v.id]);
+      if (!n.length) falhasSemNota.set(v.id, (falhasSemNota.get(v.id) || 0) + 1);
+    }
+  }
+  if (falhasSemNota.size > 500) falhasSemNota.clear();
+  return { feitas };
+}
+
+// Vendas dos últimos 7 dias sem nota autorizada (pra faixa do painel) + situação do token.
+async function problemasFiscais(lojaId) {
+  const cfg = await lojaPronta(lojaId);
+  if (!cfg) return { total: 0, vendas: [], configurada: false };
+  const { rows } = await pool.query(
+    `SELECT v.id, v.total, v.criado_em, n.status, n.mensagem_sefaz, n.tentativas
+     FROM vendas v LEFT JOIN notas_fiscais n ON n.venda_id = v.id
+     WHERE v.loja_id = $1 AND NOT v.cancelada AND v.total > 0 AND v.criado_em > now() - interval '7 days' AND v.criado_em < now() - interval '2 minutes'
+       AND ${cfg.automatica ? "(n.id IS NULL OR n.status NOT IN ('autorizada', 'cancelada'))" : "n.status IN ('erro', 'rejeitada', 'pendente')"}
+     ORDER BY v.criado_em DESC LIMIT 50`, [lojaId]);
+  const token = rows.length ? await sondarToken() : { ok: true };
+  return { configurada: true, total: rows.length, token, vendas: rows.map((r) => ({ ...r, total: Number(r.total) })) };
+}
+
+module.exports = { emitir, cancelar, montarPayload, configFiscal, faltandoNoServidor, ambiente, cpfValido, gtinParaNota, ErroFiscal,
+  sondarToken, retentarNotasComErro, problemasFiscais };
