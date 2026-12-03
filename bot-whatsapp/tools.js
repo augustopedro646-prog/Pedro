@@ -90,6 +90,11 @@ const definicoes = [
     input_schema: { type: 'object', properties: {} },
   },
   {
+    name: 'ignorar_mensagem',
+    description: 'Ignora esta conversa SEM responder nada — use SOMENTE quando a mensagem for com certeza de uma EMPRESA oferecendo produto ou serviço à loja (fornecedor, representante, agência, software, marketing, financeira, prospecção de parceria), propaganda, cobrança ou notificação automática, corrente/spam ou outro robô. NUNCA use para cliente — inclusive empresa ou escola que quer COMPRAR, encomendar ou pedir orçamento. Na dúvida, não use: responda normalmente. Depois de chamar, NÃO escreva nenhuma resposta.',
+    input_schema: { type: 'object', properties: { motivo: { type: 'string', description: 'em poucas palavras, por que é empresa/propaganda/robô' } }, required: ['motivo'] },
+  },
+  {
     name: 'chamar_atendente',
     description: 'Passa a conversa pra alguém da equipe: use quando o cliente pedir pra falar com uma pessoa, quiser trocar/devolver peça, reclamar, negociar preço/desconto, cancelar ou mudar um pedido, ou quando você não conseguir ajudar. Depois disso você para de responder essa conversa até a equipe devolver.',
     input_schema: { type: 'object', properties: { motivo: { type: 'string', description: 'resumo curto do que o cliente precisa' } }, required: ['motivo'] },
@@ -106,6 +111,15 @@ async function catalogo() {
 const PALAVRAS_GENERO = { feminino: 'feminino menina', masculino: 'masculino menino', unissex: 'unissex menina menino feminino masculino' };
 
 const execucoes = {
+  // Empresa/propaganda/robô: a conversa fica pausada (o robô não responde mais esse contato; a equipe vê no painel).
+  async ignorar_mensagem({ motivo }, ctx) {
+    await pool.query(
+      `INSERT INTO bot_conversas (loja_id, telefone, pausado, pausado_em, precisa_humano) VALUES ($1, $2, true, now(), false)
+       ON CONFLICT (loja_id, telefone) DO UPDATE SET pausado = true, pausado_em = now(), precisa_humano = false`, [LOJA_ID, ctx.telefone]);
+    console.log('Mensagem ignorada pelo robô (empresa/propaganda/robô) — ' + ctx.telefone + ': ' + String(motivo || '').slice(0, 120));
+    return { ok: true, ignorada: true };
+  },
+
   async buscar_produtos({ termo, tamanho, genero }) {
     const { produtos } = await catalogo();
     const palavras = normalizar(termo).split(' ').filter((p) => p.length > 1);

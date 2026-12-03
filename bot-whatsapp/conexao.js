@@ -4,21 +4,48 @@
 // A sessão fica salva na pasta ./auth (como uma aba do WhatsApp Web sempre logada).
 const fs = require('fs');
 const path = require('path');
-const { default: makeWASocket, useMultiFileAuthState, DisconnectReason } = require('baileys');
+const baileys = require('baileys');
+const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, normalizeMessageContent } = baileys;
 const { Boom } = require('@hapi/boom');
 const QRCode = require('qrcode');
 const { LOJA_ID, pool, telefoneLocal } = require('./config');
-const { responder, RecusaDaIA } = require('./cerebro');
+const { responder, RecusaDaIA, SINAL_IGNORAR } = require('./cerebro');
 const sair = require('./sair');
+const { versaoDoWhatsApp, esquecerVersao, mensagemAntiga } = require('./reconexao');
 
 const PASTA_AUTH = path.join(__dirname, 'auth');
 const ARQ_AQUECIMENTO = path.join(__dirname, 'aquecimento-estado.json');
+const ARQ_PAUSA = path.join(__dirname, 'pausa-geral.json');
 const HISTORICO_MAX = 30;
 // Baileys pede um logger no formato pino — um objeto silencioso basta.
 const logger = { level: 'silent', child: () => logger, trace() {}, debug() {}, info() {}, warn() {}, error() {}, fatal() {} };
 
+// Últimas mensagens que o robô enviou (id → conteúdo): o Baileys reenvia quando o celular de quem
+// recebeu não consegue abrir ("Aguardando mensagem"), e serve pra saber que uma mensagem "minha"
+// foi do robô e não de uma pessoa da equipe escrevendo pelo celular.
+const mensagensEnviadas = new Map();
+function guardarEnviada(r) {
+  try {
+    if (r && r.key && r.key.id && r.message) {
+      mensagensEnviadas.set(r.key.id, r.message);
+      if (mensagensEnviadas.size > 2000) mensagensEnviadas.delete(mensagensEnviadas.keys().next().value);
+    }
+  } catch (e) { /* é só reforço */ }
+}
+
+/* ---------- Pausa geral (atendimento só pela equipe), igual ao Jabá ---------- */
+let pausaGeralAtiva = false;
+try { pausaGeralAtiva = !!JSON.parse(fs.readFileSync(ARQ_PAUSA, 'utf8')).pausado; } catch (e) { /* sem arquivo = robô ligado */ }
+function definirPausaGeral(ativa) {
+  pausaGeralAtiva = !!ativa;
+  try { fs.writeFileSync(ARQ_PAUSA, JSON.stringify({ pausado: pausaGeralAtiva, em: new Date().toISOString() })); } catch (e) { console.error('pausa-geral.json:', e.message); }
+  console.log(pausaGeralAtiva ? 'Robô em PAUSA GERAL (só a equipe responde).' : 'Pausa geral desligada — robô voltou a atender.');
+  return pausaGeralAtiva;
+}
+
 let sock = null;
 let iniciando = false;
+let encerrando = false;
 let tentativas = 0;
 let estado = { estado: 'desconectado', qrDataUrl: null, numero: null };
 
@@ -60,6 +87,25 @@ async function digitando(jid, tamanho) {
 // ou o endereçamento novo "@lid"). Responder um "@lid" montando "@s.whatsapp.net" some sem erro.
 const jidPorId = new Map();
 const idDoJid = (jid) => String(jid || '').split('@')[0].split(':')[0];
+
+// "@lid" = número escondido pelo WhatsApp: o código do jid NÃO é telefone. O telefone de verdade só
+// vem quando o próprio WhatsApp informa (senderPn / remoteJidAlt). Guardado na conversa, pra achar
+// o cadastro, o cashback e os pedidos dessa pessoa mesmo depois de reiniciar.
+const telefonePorId = new Map();
+function telefoneRealDaMensagem(msg) {
+  const jid = msg.key.remoteJid || '';
+  if (jid.endsWith('@s.whatsapp.net')) return telefoneLocal(idDoJid(jid));
+  const pn = String(msg.key.senderPn || msg.key.remoteJidAlt || '');
+  return pn.endsWith('@s.whatsapp.net') ? telefoneLocal(idDoJid(pn)) : null;
+}
+async function telefoneDoContato(id) {
+  if (telefonePorId.has(id)) return telefonePorId.get(id);
+  const jid = jidPorId.get(id) || '';
+  if (jid && !jid.endsWith('@lid')) return telefoneLocal(id);
+  const { rows } = await pool.query('SELECT telefone_real FROM bot_conversas WHERE loja_id = $1 AND telefone = $2', [LOJA_ID, id]).catch(() => ({ rows: [] }));
+  if (rows.length && rows[0].telefone_real) { telefonePorId.set(id, rows[0].telefone_real); return rows[0].telefone_real; }
+  return jid.endsWith('@lid') ? null : telefoneLocal(id);
+}
 
 // `soSeExistir`: devolve null quando o WhatsApp responde que o número não tem conta (mandar
 // mensagem pra número inexistente em série é sinal de robô).
@@ -105,7 +151,7 @@ async function enviarTexto(destino, texto, remetente) {
     try {
       await espera(entre(400, 1200));
       await digitando(jid, texto.length);
-      await sock.sendMessage(jid, { text: texto });
+      guardarEnviada(await sock.sendMessage(jid, { text: texto }));
       contarEnvio();
       if (remetente) await acrescentar(id, { role: 'assistant', content: texto, remetente });
       await pool.query('UPDATE bot_conversas SET ultima_falha_envio = NULL WHERE loja_id = $1 AND telefone = $2', [LOJA_ID, id]).catch(() => {});
@@ -124,7 +170,7 @@ async function enviarImagem(id, imagem, legenda) {
     const jid = jidPorId.get(id) || id + '@s.whatsapp.net';
     try {
       await espera(entre(500, 1400));
-      await sock.sendMessage(jid, { image: imagem, caption: legenda || undefined });
+      guardarEnviada(await sock.sendMessage(jid, { image: imagem, caption: legenda || undefined }));
       contarEnvio();
       return true;
     } catch (e) { console.error('Falha ao enviar foto:', e.message); return false; }
@@ -142,6 +188,7 @@ async function chamarEquipe(id, motivo) {
 }
 
 async function mensagemRecebida(id, texto, nomePerfil) {
+  const inicioResposta = Date.now();
   await pool.query(
     `INSERT INTO bot_conversas (loja_id, telefone, nome_perfil) VALUES ($1, $2, $3)
      ON CONFLICT (loja_id, telefone) DO UPDATE SET nome_perfil = COALESCE($3, bot_conversas.nome_perfil)`,
@@ -153,15 +200,15 @@ async function mensagemRecebida(id, texto, nomePerfil) {
     await enviarTexto(id, 'Pronto! Você não vai mais receber nossos avisos e novidades por aqui. Se precisar de qualquer coisa, é só chamar 💛', 'sistema');
     return;
   }
-  if (await conversaPausada(id)) {
-    // Humano assumiu: o robô não responde, só guarda a mensagem pro inbox do painel.
+  if (pausaGeralAtiva || await conversaPausada(id)) {
+    // Pausa geral ou humano assumiu: o robô não responde, só guarda a mensagem pro inbox do painel.
     await acrescentar(id, { role: 'user', content: texto }, { naoLida: true });
     return;
   }
   let resposta;
   try {
     resposta = await responder(texto, {
-      telefone: id, telefoneLocal: telefoneLocal(id), nomePerfil,
+      telefone: id, telefoneLocal: await telefoneDoContato(id), nomePerfil,
       enviarImagem: (imagem, legenda) => enviarImagem(id, imagem, legenda),
     });
     await pool.query('UPDATE bot_conversas SET nao_lidas = nao_lidas + 1 WHERE loja_id = $1 AND telefone = $2', [LOJA_ID, id]).catch(() => {});
@@ -174,6 +221,10 @@ async function mensagemRecebida(id, texto, nomePerfil) {
     await enviarTexto(id, resposta, 'sistema');
     return;
   }
+  // Empresa, propaganda ou outro robô: fica em silêncio (a conversa já ficou pausada pela ferramenta).
+  if (resposta === SINAL_IGNORAR) { console.log('Robô decidiu não responder (empresa/propaganda/robô): ' + id); return; }
+  // Alguém da equipe respondeu pelo celular enquanto o robô pensava: a resposta do robô não sai.
+  if ((humanoFalouEm.get(id) || 0) > inicioResposta) return;
   await enviarTexto(id, resposta);
 }
 
@@ -189,7 +240,7 @@ async function enviarSimulado(destino, texto, remetente) {
 }
 
 function getStatus() {
-  return { ...estado, aquecimento: estado.estado === 'conectado' ? statusAquecimento() : null };
+  return { ...estado, pausaGeral: pausaGeralAtiva, aquecimento: estado.estado === 'conectado' ? statusAquecimento() : null };
 }
 
 async function desconectar() {
@@ -197,13 +248,94 @@ async function desconectar() {
   estado = { estado: 'desconectado', qrDataUrl: null, numero: null };
 }
 
+/* ---------- Mensagens seguidas viram uma resposta só (igual ao Jabá) ---------- */
+// O cliente manda "oi", "tem vestido 4?", "rosa" em sequência: o robô espera ele ficar uns
+// segundos em silêncio e responde tudo de uma vez (uma chamada à IA, uma resposta).
+const LOTE_ESPERA_MS = Number(process.env.LOTE_ESPERA_MS) || 6000;
+const LOTE_MAX_MS = Number(process.env.LOTE_MAX_MS) || 30000;
+const lotes = new Map();          // id → { textos, nome, inicio, timer }
+const respondendo = new Set();    // id com resposta sendo gerada agora (nunca duas ao mesmo tempo)
+function enfileirarParaLote(id, texto, nomePerfil) {
+  let l = lotes.get(id);
+  if (!l) { l = { textos: [], nome: nomePerfil, inicio: Date.now(), timer: null }; lotes.set(id, l); }
+  if (texto) l.textos.push(texto);
+  if (nomePerfil) l.nome = nomePerfil;
+  clearTimeout(l.timer);
+  const restante = Math.max(0, LOTE_MAX_MS - (Date.now() - l.inicio));
+  l.timer = setTimeout(() => { fecharLote(id).catch((e) => console.error('Erro no lote de ' + id + ':', e)); }, Math.min(LOTE_ESPERA_MS, restante));
+}
+async function fecharLote(id) {
+  const l = lotes.get(id);
+  if (!l) return;
+  if (respondendo.has(id)) { l.timer = setTimeout(() => { fecharLote(id).catch(() => {}); }, 700); return; }
+  lotes.delete(id);
+  respondendo.add(id);
+  try {
+    if (l.textos.length) await mensagemRecebida(id, l.textos.join('\n'), l.nome);
+    else if (l.aviso) await avisarSoTexto(id);
+  } finally { respondendo.delete(id); }
+}
+
+// Áudio, figurinha, vídeo...: um aviso só, no máximo um a cada 10 minutos, e nunca com a equipe atendendo.
+const ultimoAvisoMidia = new Map();
+async function avisarSoTexto(id) {
+  if (pausaGeralAtiva || await conversaPausada(id).catch(() => true)) {
+    await acrescentar(id, { role: 'user', content: '[mídia: áudio, foto, figurinha ou vídeo — abra no WhatsApp]' }, { naoLida: true }).catch(() => {});
+    return;
+  }
+  if (Date.now() - (ultimoAvisoMidia.get(id) || 0) < 10 * 60 * 1000) return;
+  ultimoAvisoMidia.set(id, Date.now());
+  await enviarTexto(id, 'Recebi sua mensagem, mas por enquanto só consigo ler texto 😊 Pode escrever o que precisa?', 'sistema').catch(() => {});
+}
+
+// Eventos do WhatsApp que não são mensagem do cliente (aviso de protocolo, edição, enquete...).
+const TIPOS_SEM_CONTEUDO = new Set([
+  'protocolMessage', 'senderKeyDistributionMessage', 'messageContextInfo', 'pollUpdateMessage', 'pollCreationMessage',
+  'keepInChatMessage', 'encReactionMessage', 'editedMessage', 'requestPhoneNumberMessage', 'peerDataOperationRequestMessage',
+  'peerDataOperationRequestResponseMessage', 'bcallMessage', 'call', 'placeholderMessage', 'secretEncryptedMessage', 'albumMessage',
+]);
+// Só conta comercial manda esses tipos (modelo, botões, lista, catálogo): o robô não responde.
+const TIPOS_SO_DE_EMPRESA = ['templateMessage', 'buttonsMessage', 'listMessage', 'interactiveMessage', 'orderMessage', 'productMessage', 'highlyStructuredMessage'];
+function ehMensagemDeEmpresa(msg) {
+  if (msg && msg.verifiedBizName) return true;
+  const m = (msg && msg.message) || {};
+  return TIPOS_SO_DE_EMPRESA.some((t) => m[t]);
+}
+
+// Alguém da equipe escreveu pro cliente PELO CELULAR do número da loja: o robô sai da conversa na
+// hora (pausada) e só volta quando devolverem no painel.
+const humanoFalouEm = new Map();
+async function humanoFalouNaConversa(msg) {
+  const jid = msg.key.remoteJid || '';
+  if (!/@(s\.whatsapp\.net|lid)$/.test(jid)) return;
+  const m = msg.message || {};
+  if (m.reactionMessage || m.protocolMessage || m.senderKeyDistributionMessage || m.editedMessage) return;
+  const meus = [sock && sock.user && sock.user.id, sock && sock.user && sock.user.lid].filter(Boolean).map(idDoJid);
+  if (meus.includes(idDoJid(jid))) return; // conversa "com você mesmo"
+  await espera(1500); // tempo do envio do robô se registrar
+  if (msg.key.id && mensagensEnviadas.has(msg.key.id)) return; // foi o próprio robô
+  const id = idDoJid(jid);
+  humanoFalouEm.set(id, Date.now());
+  jidPorId.set(id, jid);
+  await pool.query(
+    `INSERT INTO bot_conversas (loja_id, telefone, pausado, pausado_em) VALUES ($1, $2, true, now())
+     ON CONFLICT (loja_id, telefone) DO UPDATE SET pausado = true, pausado_em = now()`, [LOJA_ID, id]);
+  const texto = m.conversation || (m.extendedTextMessage && m.extendedTextMessage.text) || '[mídia enviada pela equipe]';
+  await acrescentar(id, { role: 'assistant', content: texto, remetente: 'equipe' }).catch(() => {});
+  console.log('Equipe falou com ' + id + ' pelo celular — conversa pausada até devolverem ao robô no painel.');
+}
+
 async function iniciar() {
-  if (iniciando) return;
+  if (iniciando || encerrando) return;
   iniciando = true;
   if (estado.estado !== 'conectado' && !estado.qrDataUrl) estado = { estado: estado.estado === 'reconectando' ? 'reconectando' : 'conectando', qrDataUrl: null, numero: null };
   try {
     const { state, saveCreds } = await useMultiFileAuthState(PASTA_AUTH);
-    sock = makeWASocket({ auth: state, logger, printQRInTerminal: false, markOnlineOnConnect: false });
+    // Versão atual do WhatsApp Web: com a de fábrica do Baileys, quando o WhatsApp para de aceitar,
+    // toda conexão cai com código 405 e o robô fica "reconectando" pra sempre (Jabá, nov/2026).
+    const version = await versaoDoWhatsApp(baileys);
+    sock = makeWASocket({ auth: state, logger, printQRInTerminal: false, markOnlineOnConnect: false, ...(version ? { version } : {}),
+      getMessage: async (key) => mensagensEnviadas.get(key && key.id) || undefined });
     sock.ev.on('creds.update', saveCreds);
 
     sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
@@ -217,6 +349,7 @@ async function iniciar() {
       if (connection === 'close') {
         const codigo = lastDisconnect && lastDisconnect.error instanceof Boom ? lastDisconnect.error.output.statusCode : undefined;
         iniciando = false;
+        if (encerrando) return;
         if (codigo === DisconnectReason.loggedOut || codigo === DisconnectReason.badSession) {
           // Saiu no celular (ou sessão corrompida): apaga a sessão e o aquecimento — QR novo pode ser outro número.
           try { fs.rmSync(PASTA_AUTH, { recursive: true, force: true }); } catch {}
@@ -227,6 +360,7 @@ async function iniciar() {
         }
         if (codigo === DisconnectReason.connectionReplaced) { estado = { estado: 'substituida', qrDataUrl: null, numero: null }; return; }
         if (codigo === DisconnectReason.restartRequired) { iniciar(); return; }
+        if (codigo === 405) esquecerVersao(); // WhatsApp recusou a versão: busca de novo na próxima tentativa
         tentativas++;
         const ms = Math.min(30000, 2000 * Math.pow(2, tentativas - 1));
         estado = { estado: 'reconectando', qrDataUrl: null, numero: null };
@@ -235,21 +369,46 @@ async function iniciar() {
       }
     });
 
-    sock.ev.on('messages.upsert', ({ messages, type }) => {
-      if (type !== 'notify') return;
+    sock.ev.on('messages.upsert', async ({ messages, type }) => {
+      // 'notify' = ao vivo; 'append' = o que chegou enquanto o robô estava fora do ar.
+      if (type !== 'notify' && type !== 'append') return;
       for (const msg of messages) {
-        if (!msg.message || msg.key.fromMe) continue;
+        if (!msg.message) continue;
         const jid = msg.key.remoteJid || '';
-        if (jid.endsWith('@g.us') || jid === 'status@broadcast' || jid.endsWith('@newsletter')) continue;
-        const id = idDoJid(jid);
-        jidPorId.set(id, jid);
-        const texto = msg.message.conversation || (msg.message.extendedTextMessage && msg.message.extendedTextMessage.text)
-          || (msg.message.imageMessage && msg.message.imageMessage.caption) || '';
-        if (!texto.trim()) {
-          enviarTexto(id, 'Recebi sua mensagem, mas por enquanto só consigo ler texto 😊 Pode escrever o que precisa?', 'sistema').catch(() => {});
+        if (msg.key.fromMe) {
+          if (type === 'notify') humanoFalouNaConversa(msg).catch((e) => console.error('Falha ao pausar conversa (equipe falou):', e.message));
           continue;
         }
-        mensagemRecebida(id, texto.trim(), msg.pushName).catch((e) => console.error('Erro na mensagem de ' + id + ':', e));
+        // Só conversa de pessoa: grupo, status, lista de transmissão e canal ficam de fora.
+        if (!/@(s\.whatsapp\.net|lid)$/.test(jid)) continue;
+        // Mensagem temporária / de visualização única chega "embrulhada": abre antes de ler.
+        if (!msg.message.editedMessage) msg.message = normalizeMessageContent(msg.message) || msg.message;
+        if (msg.message.reactionMessage || msg.message.associatedChildMessage) continue; // reação com emoji / cópia HD de foto
+        const chaves = Object.keys(msg.message).filter((k) => k !== 'messageContextInfo' && k !== 'senderKeyDistributionMessage');
+        if (!chaves.length || chaves.every((k) => TIPOS_SEM_CONTEUDO.has(k))) continue; // evento de sistema
+        if (ehMensagemDeEmpresa(msg)) { console.log('Mensagem de empresa ignorada: ' + (msg.verifiedBizName || msg.pushName || '') + ' ' + jid); continue; }
+        const id = idDoJid(jid);
+        jidPorId.set(id, jid);
+        const real = telefoneRealDaMensagem(msg);
+        if (real) telefonePorId.set(id, real);
+        await pool.query(
+          `INSERT INTO bot_conversas (loja_id, telefone, nome_perfil, telefone_real) VALUES ($1, $2, $3, $4)
+           ON CONFLICT (loja_id, telefone) DO UPDATE SET nome_perfil = COALESCE($3, bot_conversas.nome_perfil), telefone_real = COALESCE($4, bot_conversas.telefone_real)`,
+          [LOJA_ID, id, msg.pushName || null, real]).catch(() => {});
+        const texto = (msg.message.conversation || (msg.message.extendedTextMessage && msg.message.extendedTextMessage.text)
+          || (msg.message.imageMessage && msg.message.imageMessage.caption) || '').trim();
+        // Mensagem de mais de um dia que só chegou agora (robô fora do ar): vai pro painel, sem resposta atrasada.
+        if (mensagemAntiga(msg)) {
+          await acrescentar(id, { role: 'user', content: '[recebida com o robô fora do ar] ' + (texto || '[mídia: abra no WhatsApp]') }, { naoLida: true }).catch(() => {});
+          continue;
+        }
+        if (!texto) {
+          enfileirarParaLote(id, '', msg.pushName);
+          lotes.get(id).aviso = true;
+          continue;
+        }
+        if (pausaGeralAtiva || await conversaPausada(id).catch(() => false)) { await mensagemRecebida(id, texto, msg.pushName).catch(() => {}); continue; }
+        enfileirarParaLote(id, texto, msg.pushName);
       }
     });
   } finally {
@@ -257,4 +416,13 @@ async function iniciar() {
   }
 }
 
-module.exports = { iniciar, enviarTexto, getStatus, desconectar, mensagemRecebida };
+// Parada do serviço (reinício do Windows/NSSM): responde o que estava esperando, fecha a conexão e dá um
+// tempinho pro Baileys terminar de gravar as chaves (matar no meio pode corromper a sessão).
+async function encerrar() {
+  encerrando = true;
+  for (const id of [...lotes.keys()]) { const l = lotes.get(id); if (l) { clearTimeout(l.timer); await fecharLote(id).catch(() => {}); } }
+  try { if (sock) sock.end(undefined); } catch {}
+  await espera(2000);
+}
+
+module.exports = { iniciar, enviarTexto, getStatus, desconectar, mensagemRecebida, encerrar, definirPausaGeral };

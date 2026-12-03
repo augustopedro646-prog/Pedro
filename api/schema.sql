@@ -786,3 +786,7 @@ ALTER TABLE lojas ADD COLUMN IF NOT EXISTS impressao_config JSONB NOT NULL DEFAU
 -- (0 = sem teto em R$) e um % próprio por funcionário (vazio = vale o da loja).
 ALTER TABLE lojas ADD COLUMN IF NOT EXISTS desconto_livre_valor NUMERIC(12,2) NOT NULL DEFAULT 0;
 ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS desconto_max_pct NUMERIC;
+
+-- Telefone de verdade do contato do WhatsApp (contatos "@lid" têm o número escondido; o WhatsApp
+-- às vezes informa o real junto da mensagem) — pra achar cadastro, cashback e pedidos da pessoa.
+ALTER TABLE bot_conversas ADD COLUMN IF NOT EXISTS telefone_real TEXT;

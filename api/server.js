@@ -3585,6 +3585,7 @@ app.get('/api/lojas/:lojaId/bot/conversas/:telefone', admin, (req, res) => {
 });
 app.post('/api/lojas/:lojaId/bot/enviar', admin, (req, res) => repassarBot(req, res, '/enviar', 'POST'));
 app.post('/api/lojas/:lojaId/bot/reativar', admin, (req, res) => repassarBot(req, res, '/reativar', 'POST'));
+app.post('/api/lojas/:lojaId/bot/pausa-geral', admin, (req, res) => repassarBot(req, res, '/pausa-geral', 'POST'));
 
 app.get('/api/lojas/:lojaId/bot/instrucoes', admin, rota(async (req, res) => {
   const { rows } = await pool.query('SELECT bot_instrucoes FROM lojas WHERE id = $1', [req.lojaId]);

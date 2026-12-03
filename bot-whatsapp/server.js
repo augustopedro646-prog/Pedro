@@ -1,6 +1,8 @@
 // Serviço do atendente de WhatsApp. Escuta só em 127.0.0.1 (nunca exposto na internet): o painel
 // fala com ele através da API principal (rotas /api/lojas/:id/bot/..., só Administrador), que
 // repassa com o segredo compartilhado BOT_WEBHOOK_SECRET do api/.env.
+// Antes de tudo: tira dos logs os objetos de sessão do WhatsApp (com chaves privadas) que a libsignal imprime.
+require('./filtro-log').instalar();
 const { LOJA_ID, pool, telefoneLocal } = require('./config');
 const express = require('express');
 const crypto = require('crypto');
@@ -104,6 +106,10 @@ app.post('/enviar-equipe', async (req, res) => {
   res.json({ ok: true });
 });
 
+// Pausa geral: o robô para de responder todo mundo (atendimento só pela equipe), com um botão no painel.
+app.get('/pausa-geral', (req, res) => res.json({ pausado: conexao.getStatus().pausaGeral }));
+app.post('/pausa-geral', (req, res) => res.json({ pausado: conexao.definirPausaGeral(!!(req.body || {}).pausado) }));
+
 app.post('/reativar', async (req, res) => {
   const { telefone } = req.body || {};
   if (typeof telefone !== 'string') return res.status(400).json({ erro: 'telefone obrigatório' });
@@ -112,8 +118,10 @@ app.post('/reativar', async (req, res) => {
 });
 
 // Nome mostrado no inbox: cadastro de cliente (pelo telefone) > nome dado no pedido > perfil do WhatsApp.
+// Telefone de verdade da conversa: o que o WhatsApp informou (contato "@lid" tem número escondido) ou o próprio id.
+const telDaConversa = (c) => c.telefone_real || (String(c.telefone).length <= 13 ? telefoneLocal(c.telefone) : null);
 async function nomesDosClientes(conversas) {
-  const locais = conversas.map((c) => telefoneLocal(c.telefone)).filter(Boolean);
+  const locais = conversas.map(telDaConversa).filter(Boolean);
   if (!locais.length) return {};
   const { rows } = await pool.query('SELECT telefone, nome FROM clientes WHERE loja_id = $1 AND telefone = ANY($2)', [LOJA_ID, locais]);
   return Object.fromEntries(rows.map((r) => [r.telefone, r.nome]));
@@ -126,14 +134,14 @@ function textoDe(m) {
 
 app.get('/conversas', async (req, res) => {
   const { rows } = await pool.query(
-    `SELECT telefone, mensagens, precisa_humano, pausado, ultima_falha_envio, atualizado_em, nome_perfil, cliente_nome, motivo_humano, nao_lidas
+    `SELECT telefone, telefone_real, mensagens, precisa_humano, pausado, ultima_falha_envio, atualizado_em, nome_perfil, cliente_nome, motivo_humano, nao_lidas
      FROM bot_conversas WHERE loja_id = $1 AND jsonb_array_length(mensagens) > 0 ORDER BY atualizado_em DESC LIMIT 200`, [LOJA_ID]);
   const cadastro = await nomesDosClientes(rows);
   res.json(rows.map((r) => {
     const ultima = [...r.mensagens].reverse().find((m) => textoDe(m));
     return {
-      telefone: r.telefone, telefoneLocal: telefoneLocal(r.telefone),
-      nome: cadastro[telefoneLocal(r.telefone)] || r.cliente_nome || r.nome_perfil || null,
+      telefone: r.telefone, telefoneLocal: telDaConversa(r),
+      nome: cadastro[telDaConversa(r)] || r.cliente_nome || r.nome_perfil || null,
       ultimaMensagem: ultima ? { texto: textoDe(ultima).slice(0, 140), doCliente: ultima.role === 'user' } : null,
       precisaHumano: r.precisa_humano, motivo: r.motivo_humano, pausado: r.pausado, ultimaFalhaEnvio: r.ultima_falha_envio,
       naoLidas: r.nao_lidas, atualizadoEm: r.atualizado_em,
@@ -159,3 +167,12 @@ app.listen(PORT, '127.0.0.1', () => {
   if (process.env.BOT_SEM_WHATSAPP !== '1') conexao.iniciar().catch((e) => console.error('Falha ao iniciar o WhatsApp:', e));
   campanhas.iniciar();
 });
+
+// Parada do serviço (NSSM/Windows): fecha o WhatsApp direitinho antes de sair.
+for (const sinal of ['SIGTERM', 'SIGINT']) {
+  process.on(sinal, async () => {
+    console.log('Parando o atendente (' + sinal + ')...');
+    await conexao.encerrar().catch(() => {});
+    process.exit(0);
+  });
+}

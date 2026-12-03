@@ -5461,7 +5461,14 @@
       st.innerHTML = `<div class="painel" style="margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
         <div><div style="font-weight:700">🟢 Conectado ${wa.status.numero ? '· ' + esc(telefoneBR(String(wa.status.numero).replace(/^55/, ''))) : ''}</div>
           ${aq ? `<div class="modal-dica" style="margin:2px 0 0">${aq.aquecido ? `Número aquecido — ${aq.enviadasHoje} mensagens hoje.` : `🌱 Número em aquecimento (dia ${aq.diaAtual}): ${aq.enviadasHoje} de até ~${aq.limiteHoje} mensagens recomendadas hoje. Divulgue o número aos poucos nos primeiros dias.`}</div>` : ''}</div>
-        <button class="btn-perigo" id="wa-desconectar">Desconectar</button></div>`;
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="${wa.status.pausaGeral ? 'btn-primario' : 'btn-secundario'}" id="wa-pausa-geral">${wa.status.pausaGeral ? '▶ Religar o robô' : '⏸ Pausar o robô (só a equipe responde)'}</button>
+        <button class="btn-perigo" id="wa-desconectar">Desconectar</button></div></div>
+        ${wa.status.pausaGeral ? '<div class="aviso-caixa" style="margin:-8px 0 16px">⏸ Robô em pausa geral: ninguém recebe resposta automática. As mensagens chegam aqui pra equipe responder.</div>' : ''}`;
+      document.getElementById('wa-pausa-geral').onclick = async () => {
+        const pausar = !wa.status.pausaGeral;
+        if (pausar && !confirm('Pausar o robô pra todo mundo? Ele para de responder e as mensagens ficam aqui pra equipe.')) return;
+        try { await api('/bot/pausa-geral', { method: 'POST', body: { pausado: pausar } }); toast(pausar ? 'Robô pausado' : 'Robô religado'); carregarWhatsApp().then(renderWhatsApp); } catch (e) { toast(e.message, 'erro'); }
+      };
       document.getElementById('wa-desconectar').onclick = async () => {
         if (!confirm('Desconectar o WhatsApp do atendente? Pra voltar, vai precisar ler o QR Code de novo.')) return;
         try { await api('/bot/desconectar', { method: 'POST' }); toast('Desconectado'); carregarWhatsApp().then(renderWhatsApp); } catch (e) { toast(e.message, 'erro'); }

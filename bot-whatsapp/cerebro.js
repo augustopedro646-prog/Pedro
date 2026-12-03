@@ -14,6 +14,8 @@ const MODELO = process.env.BOT_MODELO || process.env.ANTHROPIC_MODEL || 'claude-
 const ESFORCO = process.env.BOT_ESFORCO || 'medium';
 const HISTORICO_MAX = 30;
 const MAX_VOLTAS = 8;
+// Devolvido por responder() quando o robô decidiu NÃO responder (ferramenta ignorar_mensagem).
+const SINAL_IGNORAR = '__IGNORAR__';
 
 let cliente = null;
 function anthropic() {
@@ -33,7 +35,8 @@ Como atender:
 - Depois de criar o pedido, informe o número e o total e diga que a loja avisa por aqui a cada etapa.
 - Status de pedido: use meus_pedidos. Cashback/vale-troca: use meu_cashback.
 - Você não dá desconto, não cancela nem altera pedido, não faz troca/devolução: nesses casos, ou se pedirem uma pessoa, ou se você não souber resolver, use chamar_atendente e avise que alguém da equipe responde em breve.
-- Se o sistema estiver fora do ar, peça desculpas e chame um atendente.`;
+- Se o sistema estiver fora do ar, peça desculpas e chame um atendente.
+- EMPRESAS, PROPAGANDA E ROBÔS: se a mensagem for COM CERTEZA de uma empresa oferecendo produto ou serviço à loja (fornecedor, representante, agência, software, marketing, financeira, prospecção de parceria), propaganda, cobrança ou notificação automática, corrente/spam ou outro robô — chame ignorar_mensagem e NÃO escreva nenhuma resposta. NUNCA ignore cliente, inclusive empresa ou escola que quer COMPRAR, encomendar ou pedir orçamento (isso é cliente: atenda normalmente). Na dúvida, responda como atendente.`;
 
 async function carregarConversa(telefone) {
   const { rows } = await pool.query('SELECT mensagens FROM bot_conversas WHERE loja_id = $1 AND telefone = $2', [LOJA_ID, telefone]);
@@ -126,6 +129,11 @@ async function responder(texto, ctx) {
     mensagens.push({ role: 'assistant', content: resposta.content });
 
     const usos = resposta.content.filter((b) => b.type === 'tool_use');
+    if (usos.some((u) => u.name === 'ignorar_mensagem')) {
+      await execucoes.ignorar_mensagem((usos.find((u) => u.name === 'ignorar_mensagem').input) || {}, ctx).catch((e) => console.error('ignorar_mensagem:', e.message));
+      await salvarConversa(ctx.telefone, [...mensagens.slice(0, -1)]);
+      return SINAL_IGNORAR;
+    }
     if (!usos.length || resposta.stop_reason === 'max_tokens') {
       textoFinal = resposta.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
       break;
@@ -152,4 +160,4 @@ async function responder(texto, ctx) {
   return textoFinal;
 }
 
-module.exports = { responder, RecusaDaIA, montarParaClaude, limparParaGuardar };
+module.exports = { responder, RecusaDaIA, SINAL_IGNORAR, montarParaClaude, limparParaGuardar };
