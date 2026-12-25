@@ -1,30 +1,41 @@
 INSTALAÇÃO DO SISTEMA DA LOJA
 
-1. Copie esta pasta inteira para o computador do caixa (Windows 10 ou 11, 64 bits).
-2. Dê dois cliques em instalar.bat e responda "Sim" quando o Windows pedir permissão.
-3. Espere aparecer PRONTO. O navegador abre a tela de primeiro uso.
-4. Preencha o nome da loja, o ramo, os tamanhos que vende, o seu nome e o seu PIN.
-5. Entre no sistema e cadastre os produtos, a equipe e as impressoras (Configurações → Impressoras).
+1. Dê dois cliques em Sistema-Loja-Instalador.exe e responda "Sim" quando o Windows pedir permissão.
+   (Se aparecer "O Windows protegeu o computador": Mais informações > Executar assim mesmo.)
+2. Clique em Instalar e espere terminar (alguns minutos).
+3. Abra o atalho "Sistema da Loja" na Área de Trabalho e preencha o nome da loja, o ramo, os tamanhos e o seu PIN.
+4. Cadastre os produtos, a equipe e as impressoras (Configurações → Impressoras).
+
+(Quem tiver o pacote aberto em pasta pode usar o instalar.bat, que faz a mesma coisa.)
 
 O sistema funciona 14 dias em teste. Para continuar, abra Configurações → Empresa e sistema, informe ao suporte o
 "número desta instalação" e cole o código de licença que receber. As vendas nunca são bloqueadas.
 
 QUANDO ALGO NÃO FUNCIONA
+Se a instalação falhar, o computador volta como estava e fica na Área de Trabalho o arquivo Sistema-Loja-relatorio.txt:
+envie esse arquivo ao suporte.
 No sistema, como administrador: Configurações → Empresa e sistema → Diagnóstico → "Salvar relatório pro suporte".
 Se o sistema nem abrir, dê dois cliques em C:\SistemaLoja\diagnostico.bat. Os dois geram um relatório sem senhas.
 
 ATUALIZAR UM SISTEMA JÁ INSTALADO (fora do horário de atendimento)
-Copie o pacote NOVO para o computador e dê dois cliques em atualizar.bat. Ele faz a cópia de segurança, troca a versão e
-confere. Se algo falhar, volta sozinho para a versão anterior.
+Dê dois cliques no Sistema-Loja-Instalador.exe NOVO. Ele percebe que o sistema já está no computador, faz a cópia de
+segurança, troca a versão e confere, mantendo os dados. Se algo falhar, volta sozinho para a versão anterior.
+Se faltar energia no meio, abra o MESMO instalador de novo: ele desfaz ou termina o que ficou pela metade.
+Se ele pedir para chamar o suporte, não apague nada e envie o relatório da Área de Trabalho.
+(Com o pacote aberto em pasta, o atualizar.bat faz a mesma coisa.)
+
+SÓ PARA O SUPORTE, quando o relatório disser que a atualização ficou pela metade: o relatório indica a cópia do banco de antes
+da atualização (backups\antes-atualizacao-....dump) e o arquivo atualizacao-em-andamento.txt. Recupere o banco por essa cópia,
+confira o sistema e só então apague o arquivo.
 
 O que fica instalado:
-- pasta C:\SistemaLoja
+- pasta C:\SistemaLoja (só os administradores do Windows mudam os arquivos; senhas, banco e cópias ficam fechados)
 - serviço do Windows "SistemaLojaBanco" (banco de dados, só acessível neste computador)
-- serviço do Windows "SistemaLoja" (o sistema, no endereço http://localhost:3000)
+- serviço do Windows "SistemaLoja" (o sistema, normalmente em http://localhost:3000; se a porta estiver ocupada, usa a próxima livre)
+- atalho "Sistema da Loja" na Área de Trabalho e no menu Iniciar (abre em janela própria)
 - cópia de segurança automática de hora em hora em C:\SistemaLoja\backups. Para ter uma cópia fora do computador,
   coloque BACKUP_COPIA=<pasta do OneDrive/Google Drive ou HD externo> em C:\SistemaLoja\app\api\.env e reinicie.
 
-Se algo der errado, nada é instalado por cima de uma instalação existente. Envie ao suporte a mensagem que aparecer na tela
-e a pasta C:\SistemaLoja\logs.
+Uma instalação nova nunca passa por cima dos dados de uma instalação existente.
 
 Ainda NÃO vem neste pacote: robô de WhatsApp, acesso de fora da loja (túnel/domínio) e emissão de nota fiscal (NFC-e).

@@ -604,10 +604,17 @@ e abra **http://localhost:3000** no navegador. Pra parar, feche a janela do Prom
     `node instalador\montar-pacote.js --saida C:\pacotes\v1 --assinar <chave-privada.pem>`.
     Ele leva o Node, o PostgreSQL e o NSSM desse computador. Nunca leva o `.env`, dados ou cópias de segurança da Gutto
     (uma varredura reprova o pacote se aparecer). Ponha antes o `vc_redist.x64.exe` do Jabá em `instalador\terceiros\`.
-  - **No cliente**: copiar a pasta e dar dois cliques em `instalar.bat`. Instala em `C:\SistemaLoja` com os serviços
-    `SistemaLojaBanco` e `SistemaLoja`, e as cópias de segurança de hora em hora ficam em `C:\SistemaLoja\backups`.
-  - **Atualizar um cliente**: pacote novo (assinado) → `atualizar.bat`. Ele faz uma cópia de segurança antes de mexer;
-    se a versão nova falhar, volta sozinho (programa e banco).
+  - **Instalador de um arquivo só** (como o do Jabá): `node instalador\gerar-exe.js --saida C:\pacotes\Sistema-Loja-Instalador.exe --assinar <chave-privada.pem>`.
+    Ele monta o pacote e embrulha num .exe com o NSIS que o electron-builder do App Loja Gutto já deixou no computador
+    (se faltar, rode `npm.cmd run build` uma vez na pasta `desktop`).
+  - **No cliente**: dois cliques no `.exe` (ou `instalar.bat` com o pacote aberto). Instala em `C:\SistemaLoja` com os
+    serviços `SistemaLojaBanco` e `SistemaLoja`, protege a pasta e cria o atalho "Sistema da Loja" na Área de Trabalho.
+    Se a porta 3000 estiver ocupada, usa a próxima livre. Se falhar, desfaz tudo e deixa `Sistema-Loja-relatorio.txt` na
+    Área de Trabalho. As cópias de segurança de hora em hora ficam em `C:\SistemaLoja\backups`.
+  - **Atualizar um cliente**: o `.exe` novo (assinado) no mesmo computador já atualiza. Ele faz uma cópia de segurança antes
+    de mexer (`antes-atualizacao-...`). Se a versão nova falhar, volta sozinho (programa e banco). Se faltar energia no meio,
+    é só abrir o mesmo `.exe` de novo: ele desfaz ou termina. Só se a falta de energia for durante a volta do banco
+    ele pede o suporte, sem mexer em nada.
   - Ainda não vão no pacote: o robô do WhatsApp, o túnel/domínio e a NFC-e.
 
 ## Abrir como aplicativo (janela própria, sem barra do navegador)
