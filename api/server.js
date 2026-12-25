@@ -18,6 +18,7 @@ const frete = require('./frete');
 const ExcelJS = require('exceljs');
 const QRCode = require('qrcode');
 const impressao = require('./impressao');
+const push = require('./push');
 const Anthropic = require('@anthropic-ai/sdk');
 const crypto = require('crypto');
 
@@ -1264,6 +1265,13 @@ app.post('/api/lojas/:lojaId/caixa/fechar', qualquer, rota(async (req, res) => {
     return { sessaoId: sessao.id, resumo, dinheiroContado: contado, diferenca };
   });
   res.json(resultado);
+  // pop-up pros administradores com o resumo (do Jabá: "quando um caixa fechar, com o resumo")
+  const r = resultado.resumo || {};
+  const dif = resultado.diferenca;
+  push.avisar({ lojaId: req.lojaId, papeis: ['administrador'], titulo: '🔒 Caixa fechado por ' + req.usuario.nome.split(' ')[0],
+    corpo: (r.totalVendas != null ? 'Vendas R$ ' + Number(r.totalVendas).toFixed(2).replace('.', ',') + ' · ' : '')
+      + (dif === 0 ? 'dinheiro certo' : (dif > 0 ? 'sobrou' : 'faltou') + ' R$ ' + Math.abs(dif).toFixed(2).replace('.', ',') + ' no dinheiro'),
+    url: '/painel-gutto.html?aba=inicio' }).catch((e) => console.error('[push] aviso de caixa:', e.message));
 }));
 
 app.get('/api/lojas/:lojaId/caixa/sessoes', admin, rota(async (req, res) => {
@@ -3252,6 +3260,7 @@ async function criarPedidoOnline(req, res, { equipe }) {
 
   if (!online) {
     notificarBot(req.lojaId, r.id, 'recebido');
+    if (!equipe) avisarPedidoNoCelular(req.lojaId, r.id);
     return res.status(201).json({ numero: r.numero, token: r.token, total: r.total, ...(equipe ? { linkPedido: urlSite(req) + '/loja-gutto.html#pedido=' + r.token } : {}) });
   }
   // Gera a cobrança no Mercado Pago. Se não der, desfaz o pedido (as peças voltam) e avisa.
@@ -3530,7 +3539,7 @@ async function sincronizarPagamento(lojaId, pedidoId, { forcar, volta } = {}) {
     }
     return null;
   });
-  if (r === 'pago') notificarBot(lojaId, pedidoId, 'recebido');
+  if (r === 'pago') { notificarBot(lojaId, pedidoId, 'recebido'); avisarPedidoNoCelular(lojaId, pedidoId); }
   return { pago: r === 'pago', emAnalise };
 }
 
@@ -3589,6 +3598,48 @@ async function vigiarNotasFiscais() {
 if (process.env.NODE_ENV !== 'test') {
   setTimeout(vigiarNotasFiscais, Number(process.env.NFCE_VIGIA_INICIO_MS) || 60 * 1000).unref();
   setInterval(vigiarNotasFiscais, Number(process.env.NFCE_VIGIA_INTERVALO_MS) || 10 * 60 * 1000).unref();
+}
+
+/* ---------- Avisos no celular (Web Push, do Jabá) ---------- */
+app.get('/api/push/chave-publica', (req, res) => {
+  const ch = push.chavesVapid();
+  if (!ch) return res.status(503).json({ erro: 'Avisos no celular não configurados no servidor (rode o setup).' });
+  res.json({ chave: ch.publicaB64 });
+});
+app.post('/api/lojas/:lojaId/push/inscrever', qualquer, rota(async (req, res) => {
+  const endpoint = req.body && req.body.endpoint;
+  if (!push.endpointValido(endpoint)) falha(400, 'Inscrição inválida');
+  const token = lerToken(req);
+  await push.inscrever({ endpoint, lojaId: req.lojaId, usuario: req.usuario, expiraEmSeg: token && token.exp ? token.exp : Math.floor(Date.now() / 1000) + 12 * 3600 });
+  res.json({ ok: true });
+}));
+// sair do painel: o aparelho para de receber (sem exigir login — o token pode já ter vencido; o endpoint é segredo do aparelho)
+app.post('/api/push/sair', rota(async (req, res) => {
+  const endpoint = req.body && req.body.endpoint;
+  if (!push.endpointValido(endpoint)) falha(400, 'Inscrição inválida');
+  await push.sair(endpoint);
+  res.json({ ok: true });
+}));
+app.post('/api/lojas/:lojaId/push/teste', qualquer, rota(async (req, res) => {
+  const corpo = req.usuario.papel === 'administrador' ? 'Este aparelho vai avisar quando chegar pedido pelo site e quando o caixa fechar.' : 'Este aparelho vai avisar quando chegar pedido pelo site.';
+  res.json({ ok: true, ...(await push.avisar({ lojaId: req.lojaId, papeis: [req.usuario.papel], usuarioId: req.usuario.id, titulo: '✅ Avisos ligados', corpo })) });
+}));
+// o service worker do celular busca o texto do aviso (o push chega vazio)
+app.get('/api/push/avisos', rota(async (req, res) => {
+  const endpoint = req.query.endpoint;
+  if (!push.endpointValido(endpoint)) return res.json([]);
+  try { res.json(await push.avisosPendentes(endpoint)); } catch (e) { console.error('[push]', e.message); res.json([]); }
+}));
+// pedido novo que entrou pelo site (pago, ou pra pagar na entrega/retirada): pop-up pra administradores e caixas logados
+async function avisarPedidoNoCelular(lojaId, pedidoId) {
+  try {
+    const { rows } = await pool.query('SELECT numero, cliente_nome, total, tipo, origem FROM pedidos_online WHERE id = $1 AND loja_id = $2', [pedidoId, lojaId]);
+    const p = rows[0];
+    if (!p || (p.origem && p.origem !== 'site')) return; // pedido lançado pela equipe não precisa avisar a própria equipe
+    const como = { entrega: 'entrega', retirada: 'retirada na loja', envio: 'envio pelos Correios' }[p.tipo] || p.tipo;
+    await push.avisar({ lojaId, papeis: ['administrador', 'caixa'], titulo: '🛍️ Pedido #' + p.numero + ' pelo site',
+      corpo: String(p.cliente_nome || '').split(' ')[0] + ' · ' + 'R$ ' + Number(p.total).toFixed(2).replace('.', ',') + ' · ' + como + ' — toque pra separar', url: '/painel-gutto.html?aba=online' });
+  } catch (e) { console.error('[push] aviso de pedido:', e.message); }
 }
 
 /* ---------- WhatsApp (painel → serviço bot-whatsapp) ---------- */

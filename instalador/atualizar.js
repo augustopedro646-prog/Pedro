@@ -162,7 +162,7 @@ function trocarVersao(copia) {
   const chave = d('app-anterior', 'api', 'licenca-publica.pem');
   if (fs.existsSync(chave) && !fs.existsSync(d('app', 'api', 'licenca-publica.pem'))) fs.copyFileSync(chave, d('app', 'api', 'licenca-publica.pem'));
   // ferramentas que ficam fora de app/
-  for (const f of ['diagnostico.js', 'diagnostico.bat']) if (fs.existsSync(path.join(PACOTE, f))) fs.copyFileSync(path.join(PACOTE, f), d(f));
+  for (const f of ['diagnostico.js', 'diagnostico.bat', 'desinstalar.js', 'desinstalar.bat']) if (fs.existsSync(path.join(PACOTE, f))) fs.copyFileSync(path.join(PACOTE, f), d(f));
   feito('versão nova no lugar; senhas e chave da licença mantidas');
 }
 async function ligarEConferir() {

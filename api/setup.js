@@ -60,6 +60,15 @@ async function main() {
     console.log('Segredo do atendente de WhatsApp criado no .env.');
   }
 
+  // Chaves dos avisos no celular (Web Push), geradas uma vez só neste computador.
+  if (!process.env.VAPID_PRIVATE_D) {
+    const chaves = require('./push').gerarChavesVapid();
+    fs.appendFileSync(ENV_PATH, (fs.readFileSync(ENV_PATH, 'utf8').endsWith('\n') ? '' : '\n') + '# Avisos no celular (Web Push)\n'
+      + Object.entries(chaves).map(([k, v]) => k + '=' + v).join('\n') + '\n');
+    Object.assign(process.env, chaves);
+    console.log('Chaves dos avisos no celular criadas no .env.');
+  }
+
   if (!process.env.DATABASE_URL || process.env.DATABASE_URL.includes(PLACEHOLDER_SENHA)) {
     console.error('O .env ainda está com a senha de exemplo. Abra ' + ENV_PATH + ' e coloque a senha do PostgreSQL.');
     process.exit(1);

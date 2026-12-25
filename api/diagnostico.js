@@ -90,6 +90,8 @@ async function conferir({ pool, raiz = raizPadrao(), licenca = null, impressao =
       try {
         const l = await um('SELECT id FROM lojas ORDER BY id LIMIT 1');
         const p = l ? await fiscal.problemasFiscais(l.id) : { configurada: false };
+        const rel = fiscal.estadoRelogio ? fiscal.estadoRelogio() : null;
+        if (rel && rel.medidoEm && Math.abs(rel.desvioMs) > 60000) por('Relógio do computador', 'atencao', `está ${Math.round(Math.abs(rel.desvioMs) / 1000)} s ${rel.desvioMs > 0 ? 'atrasado' : 'adiantado'} (a nota usa o horário da Focus). Acerte a hora do Windows.`);
         if (p.configurada) por('Nota fiscal (NFC-e)', p.token && p.token.ok === false ? 'problema' : p.total ? 'atencao' : 'bem',
           p.token && p.token.ok === false ? 'a Focus NFe recusou o token de acesso' : p.total ? `${p.total} venda(s) dos últimos 7 dias sem nota` : 'todas as vendas recentes com nota');
       } catch (e) { por('Nota fiscal (NFC-e)', 'atencao', 'não consegui conferir'); }

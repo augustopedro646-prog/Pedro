@@ -94,6 +94,8 @@ function copiarArquivos() {
   criado.pasta = true;
   for (const p of ['runtime', 'pgsql', 'app', 'ferramentas']) if (fs.existsSync(path.join(PACOTE, p))) fs.cpSync(path.join(PACOTE, p), d(p), { recursive: true });
   for (const f of ['diagnostico.js', 'diagnostico.bat']) fs.copyFileSync(path.join(PACOTE, f), d(f));
+  // desinstalador (cópia final do banco antes de apagar). Pacote antigo sem ele instala igual.
+  for (const f of ['desinstalar.js', 'desinstalar.bat']) if (fs.existsSync(path.join(PACOTE, f))) fs.copyFileSync(path.join(PACOTE, f), d(f));
   for (const p of ['logs', 'backups']) fs.mkdirSync(d(p), { recursive: true });
   feito('arquivos em ' + DESTINO);
 }

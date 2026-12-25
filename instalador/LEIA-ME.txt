@@ -38,4 +38,10 @@ O que fica instalado:
 
 Uma instalação nova nunca passa por cima dos dados de uma instalação existente.
 
+TIRAR O SISTEMA DO COMPUTADOR
+Dê dois cliques em C:\SistemaLoja\desinstalar.bat, responda "Sim" ao Windows e digite SIM. Antes de apagar qualquer coisa ele faz
+uma cópia final do banco na Área de Trabalho (Sistema-Loja-copia-final-....dump) e confere que ela abre; se a cópia falhar, nada é
+apagado. Depois remove os serviços SistemaLoja e SistemaLojaBanco, os atalhos e a pasta C:\SistemaLoja.
+Guarde a cópia final: com ela os dados voltam numa instalação nova (o suporte restaura).
+
 Ainda NÃO vem neste pacote: robô de WhatsApp, acesso de fora da loja (túnel/domínio) e emissão de nota fiscal (NFC-e).

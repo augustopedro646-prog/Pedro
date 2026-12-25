@@ -72,7 +72,7 @@ if (fs.existsSync(PUBLICA)) fs.copyFileSync(PUBLICA, em('app', 'api', 'licenca-p
 else console.log('  atenção: sem instalador/licenca-publica.pem — o pacote sai SEM controle de licença');
 
 passo('instalador');
-for (const f of ['instalar.js', 'instalar.bat', 'LEIA-ME.txt', 'atualizar.js', 'atualizar.bat', 'manifesto.js', 'permissoes.js', 'diagnostico.js', 'diagnostico.bat']) fs.copyFileSync(path.join(__dirname, f), em(f));
+for (const f of ['instalar.js', 'instalar.bat', 'LEIA-ME.txt', 'atualizar.js', 'atualizar.bat', 'manifesto.js', 'permissoes.js', 'diagnostico.js', 'diagnostico.bat', 'desinstalar.js', 'desinstalar.bat']) fs.copyFileSync(path.join(__dirname, f), em(f));
 // versão e lista assinada dos arquivos: sem --assinar o pacote instala, mas não atualiza uma instalação que tenha a chave do fornecedor
 const agoraV = new Date(), z = (n) => String(n).padStart(2, '0');
 const VERSAO = arg('versao', `${agoraV.getFullYear()}.${z(agoraV.getMonth() + 1)}.${z(agoraV.getDate())}-${z(agoraV.getHours())}${z(agoraV.getMinutes())}`);

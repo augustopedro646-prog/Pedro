@@ -441,6 +441,7 @@
     <div class="view page" id="view-inicio">
       <h1 class="titulo">Início</h1>
       <p class="sub" id="inicio-ola">Resumo de hoje</p>
+      <div id="aviso-push"></div>
       <div id="aviso-backup"></div>
       <div id="aviso-contas"></div>
       <div id="aviso-condicionais"></div>
@@ -986,7 +987,7 @@
         await carregarConfig();
         state.logado = sessao.usuario;
         montarNav();
-        irPara('inicio');
+        irPara(abaDaUrl());
         return;
       } catch (e) {
         limparSessao(); state.token = null;
@@ -1010,6 +1011,7 @@
     document.getElementById('btn-novo-evento').style.display = ehAdmin() ? '' : 'none';
     document.getElementById('btn-escalar').style.display = ehAdmin() ? '' : 'none';
     iniciarAvisoPedidos();
+    ativarPush(false).catch(() => {}); // aparelho já autorizado: renova a inscrição com o login novo, sem perguntar
   }
 
   // Redesenhar troca o HTML; se isso dispara um evento (ex.: "change" do campo de desconto que
@@ -1058,6 +1060,7 @@
     else { state.sidebarCollapsed = !state.sidebarCollapsed; sidebar.classList.toggle('collapsed', state.sidebarCollapsed); }
   }
   function sair() {
+    pararPush();
     desligarCameraPonto();
     pararStream(cadastroStream); cadastroStream = null;
     limparSessao();
@@ -1152,7 +1155,7 @@
       await carregarConfig();
       Object.assign(state, { logado: r.usuario, loginPin: '', loginStep: 'cargo', loginCargo: null, loginPessoaId: null });
       montarNav();
-      irPara('inicio');
+      irPara(abaDaUrl());
     } catch (e) {
       state.loginPin = pin; state.loginErro = true; render();
       setTimeout(() => setState({ loginPin: '', loginErro: false }), 800);
@@ -1260,6 +1263,7 @@
       <div class="stat-card"><div class="stat-label">Ticket médio</div><div class="stat-valor">${fmt(ticket)}</div></div>
       <div class="stat-card"><div class="stat-label">Peças vendidas</div><div class="stat-valor">${pecas}</div></div>`;
 
+    renderAvisoPush();
     renderAvisoBackup();
     renderAvisoContas();
     renderAvisoCondicionais();
@@ -4981,6 +4985,78 @@
   function atualizarAvisoContas() {
     api('/contas-pagar/resumo').then(r => { state.contasResumo = r; if (state.view === 'inicio') renderAvisoContas(); }).catch(() => {});
   }
+  /* ===== Avisos no celular (Web Push, do Jabá) =====
+     Só pra quem está logado: o aparelho se inscreve com o login atual (12 h) e sai ao clicar "Sair". Precisa de HTTPS: com o
+     painel aberto pela internet (domínio da loja). No computador da loja (http://localhost) e no App Loja Gutto a faixa nem aparece.
+     iPhone: só funciona com o painel na Tela de Início (Compartilhar → Adicionar à Tela de Início). */
+  function pushSuportado() {
+    return window.isSecureContext && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1' && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && !/Electron/i.test(navigator.userAgent);
+  }
+  function urlB64ParaBytes(b64) {
+    const pad = '='.repeat((4 - b64.length % 4) % 4);
+    const bin = atob((b64 + pad).replace(/-/g, '+').replace(/_/g, '/'));
+    return Uint8Array.from(bin, c => c.charCodeAt(0));
+  }
+  async function ativarPush(pedirPermissao) {
+    if (!pushSuportado() || !state.logado) return false;
+    if (Notification.permission === 'denied') return false;
+    if (Notification.permission !== 'granted') {
+      if (!pedirPermissao) return false;
+      if (await Notification.requestPermission() !== 'granted') return false;
+    }
+    const reg = await navigator.serviceWorker.register('/sw-gutto.js', { scope: '/painel-gutto.html' });
+    await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      const rc = await fetch('/api/push/chave-publica');
+      if (!rc.ok) throw new Error('O servidor ainda não tem as chaves dos avisos (rode o setup).');
+      const { chave } = await rc.json();
+      sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlB64ParaBytes(chave) });
+    }
+    await api('/push/inscrever', { method: 'POST', body: { endpoint: sub.endpoint } });
+    try { localStorage.setItem('gutto-push-endpoint', sub.endpoint); } catch (e) {}
+    return true;
+  }
+  function pararPush() {
+    let endpoint = null;
+    try { endpoint = localStorage.getItem('gutto-push-endpoint'); localStorage.removeItem('gutto-push-endpoint'); } catch (e) {}
+    if (endpoint) fetch('/api/push/sair', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ endpoint }), keepalive: true }).catch(() => {});
+  }
+  function renderAvisoPush() {
+    const el = document.getElementById('aviso-push');
+    let fechouDica = false, ativo = false;
+    try { fechouDica = !!localStorage.getItem('gutto-dica-ios'); ativo = !!localStorage.getItem('gutto-push-endpoint'); } catch (e) {}
+    const oque = ehAdmin() ? 'quando chegar pedido pelo site e quando o caixa fechar' : 'quando chegar pedido pelo site';
+    if (/iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone && window.isSecureContext && !fechouDica) {
+      el.innerHTML = `<div class="aviso-caixa" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-weight:400"><div style="flex:1;min-width:220px">🔔 <b>Quer aviso no iPhone?</b> Toque em <b>Compartilhar</b> → <b>Adicionar à Tela de Início</b> e abra o painel pelo ícone. Aí aparece o botão de ativar.</div><button class="btn-secundario" id="push-dica-ok">Entendi</button></div>`;
+      document.getElementById('push-dica-ok').onclick = () => { try { localStorage.setItem('gutto-dica-ios', '1'); } catch (e) {} renderAvisoPush(); };
+      return;
+    }
+    if (!pushSuportado() || (Notification.permission === 'granted' && ativo)) { el.innerHTML = ''; return; }
+    if (Notification.permission === 'denied') { el.innerHTML = `<div class="aviso-caixa" style="font-weight:400">🔕 Os avisos deste aparelho estão bloqueados. Libere em <b>Configurações do navegador → Notificações</b> pra receber o aviso ${oque}.</div>`; return; }
+    el.innerHTML = `<div class="aviso-caixa" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-weight:400"><div style="flex:1;min-width:220px">🔔 <b>Receber aviso neste celular</b> ${oque}.</div><button class="btn-primario" id="push-ativar">Ativar avisos</button></div>`;
+    document.getElementById('push-ativar').onclick = (ev) => comBotao(ev.target, 'Ativando...', async () => {
+      try {
+        if (await ativarPush(true)) { await api('/push/teste', { method: 'POST' }); toast('Pronto! Mandei um aviso de teste pra este aparelho.'); }
+        else if (Notification.permission !== 'granted') toast('Sem permissão o celular não mostra o aviso. Toque em "Permitir" quando o navegador perguntar.', 'erro');
+      } catch (e) { toast(e.message || 'Não deu pra ativar os avisos neste aparelho.', 'erro'); }
+      renderAvisoPush();
+    });
+  }
+  // aba pedida no endereço (?aba=online, vindo do toque no aviso); só as abas que a pessoa pode ver
+  function abaDaUrl() {
+    let aba = '';
+    try { aba = new URL(location.href).searchParams.get('aba') || ''; } catch (e) {}
+    const pode = state.logado && NAV.some(n => n.id === aba && n.papeis.includes(state.logado.papel));
+    if (aba) try { history.replaceState(null, '', location.pathname); } catch (e) {}
+    return pode ? aba : 'inicio';
+  }
+  if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', (ev) => {
+    const d = ev.data || {};
+    if (d.tipo !== 'abrir-url' || !state.logado) return;
+    try { const aba = new URL(d.url, location.href).searchParams.get('aba'); if (aba && NAV.some(n => n.id === aba && n.papeis.includes(state.logado.papel))) irPara(aba); } catch (e) {}
+  });
+
   function renderAvisoContas() {
     const el = document.getElementById('aviso-contas');
     if (!el) return;

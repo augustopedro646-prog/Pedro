@@ -11,14 +11,27 @@ const QRCode = require('qrcode');
 const { LOJA_ID, pool, telefoneLocal } = require('./config');
 const { responder, RecusaDaIA, SINAL_IGNORAR } = require('./cerebro');
 const sair = require('./sair');
-const { versaoDoWhatsApp, esquecerVersao, mensagemAntiga } = require('./reconexao');
+const { versaoDoWhatsApp, esquecerVersao, mensagemAntiga, montarAck, criarControleReconexao, criarCacheTTL } = require('./reconexao');
+const { acrescentarHistorico } = require('./historico');
 
 const PASTA_AUTH = path.join(__dirname, 'auth');
 const ARQ_AQUECIMENTO = path.join(__dirname, 'aquecimento-estado.json');
 const ARQ_PAUSA = path.join(__dirname, 'pausa-geral.json');
 const HISTORICO_MAX = 30;
-// Baileys pede um logger no formato pino — um objeto silencioso basta.
-const logger = { level: 'silent', child: () => logger, trace() {}, debug() {}, info() {}, warn() {}, error() {}, fatal() {} };
+// Baileys pede um logger no formato pino. Quase tudo fica em silêncio; só os pedidos de REENVIO (celular de quem não
+// conseguiu abrir uma mensagem nossa) aparecem no registro, com id e endereço, nunca o conteúdo (do Jabá, 11/12/2026).
+const FRASES_REENVIO = /retry|message not available|sent too many times/i;
+function logReenvio(obj, msg) {
+  const frase = typeof obj === 'string' ? obj : msg;
+  if (!FRASES_REENVIO.test(String(frase || ''))) return;
+  const k = (obj && typeof obj === 'object' && (obj.key || obj.msgAttrs || obj.attrs)) || {};
+  console.log(`[reenvio] ${frase} id=${k.id || (obj && obj.msgId) || '?'} de=${k.remoteJid || k.from || '?'}`);
+}
+const logger = { level: 'info', child: () => logger, trace() {}, debug: logReenvio, info: logReenvio, warn() {}, error() {}, fatal() {} };
+// Espera entre reconexões que NÃO zera só porque a conexão abriu (uma conexão que abre e cai logo tentava de novo a cada
+// 2 s pra sempre) e contador de reenvio que sobrevive à troca de conexão (ver reconexao.js).
+const controleReconexao = criarControleReconexao();
+const cacheReenvio = criarCacheTTL();
 
 // Últimas mensagens que o robô enviou (id → conteúdo): o Baileys reenvia quando o celular de quem
 // recebeu não consegue abrir ("Aguardando mensagem"), e serve pra saber que uma mensagem "minha"
@@ -46,7 +59,6 @@ function definirPausaGeral(ativa) {
 let sock = null;
 let iniciando = false;
 let encerrando = false;
-let tentativas = 0;
 let estado = { estado: 'desconectado', qrDataUrl: null, numero: null };
 
 /* ---------- Aquecimento de número novo (só aviso no painel, nunca bloqueia resposta) ---------- */
@@ -125,13 +137,9 @@ async function anotarFalha(id, msg) {
     `INSERT INTO bot_conversas (loja_id, telefone, ultima_falha_envio) VALUES ($1, $2, $3)
      ON CONFLICT (loja_id, telefone) DO UPDATE SET ultima_falha_envio = $3`, [LOJA_ID, id, msg]).catch(() => {});
 }
+// só acrescenta (sem ler e regravar o array inteiro): ver historico.js
 async function acrescentar(id, mensagem, extra = {}) {
-  const { rows } = await pool.query('SELECT mensagens FROM bot_conversas WHERE loja_id = $1 AND telefone = $2', [LOJA_ID, id]);
-  const mensagens = [...(rows.length ? rows[0].mensagens : []), mensagem].slice(-HISTORICO_MAX);
-  await pool.query(
-    `INSERT INTO bot_conversas (loja_id, telefone, mensagens, atualizado_em, nao_lidas) VALUES ($1, $2, $3, now(), $4)
-     ON CONFLICT (loja_id, telefone) DO UPDATE SET mensagens = EXCLUDED.mensagens, atualizado_em = now(), nao_lidas = bot_conversas.nao_lidas + $4`,
-    [LOJA_ID, id, JSON.stringify(mensagens), extra.naoLida ? 1 : 0]);
+  await acrescentarHistorico(pool, LOJA_ID, id, [mensagem], HISTORICO_MAX, extra.naoLida ? 1 : 0);
 }
 
 // `destino`: id do WhatsApp de uma conversa existente, ou { telefoneLocal } pra falar com um
@@ -335,13 +343,27 @@ async function iniciar() {
     // toda conexão cai com código 405 e o robô fica "reconectando" pra sempre (Jabá, nov/2026).
     const version = await versaoDoWhatsApp(baileys);
     sock = makeWASocket({ auth: state, logger, printQRInTerminal: false, markOnlineOnConnect: false, ...(version ? { version } : {}),
-      getMessage: async (key) => mensagensEnviadas.get(key && key.id) || undefined });
+      msgRetryCounterCache: cacheReenvio,
+      getMessage: async (key) => {
+        const m = mensagensEnviadas.get(key && key.id);
+        console.log(`[reenvio] ${(key && key.remoteJid) || '?'} pediu de novo ${(key && key.id) || '?'} — ${m ? 'reenviando' : 'SEM o conteúdo (mensagem antiga)'}`);
+        return m || undefined;
+      } });
     sock.ev.on('creds.update', saveCreds);
+    // Desde 03/12/2026 o WhatsApp manda o Status (story) dos contatos como uma etiqueta nova, <status>, que o Baileys 6.7.24
+    // não conhece e nunca confirma: o servidor então derruba a conexão (stream:error <ack class="status">) a cada poucos
+    // minutos. Confirmamos igual ao próprio Baileys faz com as outras mensagens (conserto do Jabá, 11/12/2026).
+    if (sock.ws && typeof sock.ws.on === 'function') sock.ws.on('CB:status', (no) => {
+      try {
+        if (typeof sock.sendMessageAck === 'function') sock.sendMessageAck(no).catch((e) => console.error('[status] falha ao confirmar:', e && e.message));
+        else { const ack = montarAck(no); if (ack) sock.sendNode(ack).catch((e) => console.error('[status] falha ao confirmar:', e && e.message)); }
+      } catch (e) { console.error('[status] falha ao confirmar:', e && e.message); }
+    });
 
     sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
       if (qr) estado = { estado: 'aguardando_qr', qrDataUrl: await QRCode.toDataURL(qr), numero: null };
       if (connection === 'open') {
-        tentativas = 0;
+        controleReconexao.abriu();
         estado = { estado: 'conectado', qrDataUrl: null, numero: sock.user && sock.user.id ? idDoJid(sock.user.id) : null };
         garantirAquecimento();
         console.log('WhatsApp conectado como ' + estado.numero);
@@ -361,10 +383,10 @@ async function iniciar() {
         if (codigo === DisconnectReason.connectionReplaced) { estado = { estado: 'substituida', qrDataUrl: null, numero: null }; return; }
         if (codigo === DisconnectReason.restartRequired) { iniciar(); return; }
         if (codigo === 405) esquecerVersao(); // WhatsApp recusou a versão: busca de novo na próxima tentativa
-        tentativas++;
-        const ms = Math.min(30000, 2000 * Math.pow(2, tentativas - 1));
+        const q = controleReconexao.caiu();
+        const ms = q.espera;
         estado = { estado: 'reconectando', qrDataUrl: null, numero: null };
-        console.log(`WhatsApp caiu (código ${codigo}) — tentando de novo em ${ms / 1000}s`);
+        console.log(`WhatsApp caiu (código ${codigo}) — tentando de novo em ${ms / 1000}s${q.tempestade ? ` (${q.quedasNaJanela} quedas em 10 min)` : ''}`);
         setTimeout(iniciar, ms);
       }
     });

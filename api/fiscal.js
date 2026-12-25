@@ -57,10 +57,31 @@ function gtinParaNota(codigo) {
   return digitoGtin(c.slice(0, -1)) === Number(c.slice(-1)) ? c : 'SEM GTIN';
 }
 
+// Relógio do computador (do Jabá, checagem de 17/12/2026): lá o relógio do PC estava ~5 min atrasado (serviço de hora do Windows
+// parado) e a SEFAZ recusa data de emissão atrasada demais. A cada resposta da Focus o servidor mede a diferença com o cabeçalho
+// Date dela; passando de 1 min (e dentro de um limite são de 6 h), a data de emissão usa o horário da Focus.
+const relogio = { desvioMs: 0, medidoEm: null, avisadoEm: 0 };
+function medirRelogio(resp, inicioMs) {
+  try {
+    const h = resp && resp.headers && resp.headers.get && resp.headers.get('date');
+    const srv = h ? Date.parse(h) : NaN;
+    if (!Number.isFinite(srv)) return;
+    const desvio = srv - (inicioMs + (Date.now() - inicioMs) / 2); // desconta metade da ida e volta
+    if (Math.abs(desvio) > 6 * 3600 * 1000) return; // cabeçalho absurdo: ignora
+    relogio.desvioMs = Math.abs(desvio) > 60 * 1000 ? Math.round(desvio) : 0;
+    relogio.medidoEm = Date.now();
+    if (Math.abs(desvio) > 2 * 60 * 1000 && Date.now() - relogio.avisadoEm > 3600 * 1000) {
+      relogio.avisadoEm = Date.now();
+      console.error(`NFC-e: o relógio deste computador está ${Math.round(desvio / 1000)} s diferente do da Focus NFe — acerte a hora do Windows. A nota usa o horário da Focus enquanto isso.`);
+    }
+  } catch (e) { /* medir o relógio nunca atrapalha a emissão */ }
+}
+const estadoRelogio = () => ({ desvioMs: relogio.desvioMs, medidoEm: relogio.medidoEm });
+
 function dataEmissaoAgora() {
   // -03:00 fixo (sem horário de verão desde 2019); a SEFAZ recusa horário muito no passado, então
   // vale o momento da emissão, não o da venda.
-  const d = new Date(Date.now() - 3 * 3600e3);
+  const d = new Date(Date.now() + relogio.desvioMs - 3 * 3600e3);
   return d.toISOString().slice(0, 19) + '-03:00';
 }
 
@@ -165,12 +186,14 @@ async function montarPayload(db, lojaId, vendaId, cpf) {
 }
 
 async function chamarFocus(metodo, caminho, corpo) {
+  const inicio = Date.now();
   const resp = await fetch(baseUrl() + caminho, {
     method: metodo,
     headers: { Authorization: 'Basic ' + Buffer.from(token() + ':').toString('base64'), 'Content-Type': 'application/json' },
     body: corpo ? JSON.stringify(corpo) : undefined,
     signal: AbortSignal.timeout(60000),
   });
+  medirRelogio(resp, inicio);
   const texto = await resp.text();
   let json = null;
   try { json = texto ? JSON.parse(texto) : {}; } catch { json = { mensagem: texto.slice(0, 300) }; }
@@ -315,7 +338,7 @@ async function retentarNotasComErro(lojaId) {
          (n.id IS NOT NULL AND n.tentativas < 6 AND n.atualizado_em < now() - interval '10 minutes' AND n.status IN ('erro', 'pendente'))
          OR (n.id IS NULL AND $2)
        )
-     ORDER BY v.criado_em LIMIT 5`, [lojaId, cfg.automatica, [...falhasSemNota].filter(([, n]) => n >= 3).map(([id]) => id)]);
+     ORDER BY COALESCE(n.atualizado_em, v.criado_em), v.criado_em LIMIT 5`, [lojaId, cfg.automatica, [...falhasSemNota].filter(([, n]) => n >= 3).map(([id]) => id)]);
   let feitas = 0;
   for (const v of rows) {
     try { await emitir(lojaId, v.id, v.cpf || null); feitas++; falhasSemNota.delete(v.id); } catch (e) {
@@ -342,5 +365,5 @@ async function problemasFiscais(lojaId) {
   return { configurada: true, total: rows.length, token, vendas: rows.map((r) => ({ ...r, total: Number(r.total) })) };
 }
 
-module.exports = { emitir, cancelar, montarPayload, configFiscal, faltandoNoServidor, ambiente, cpfValido, gtinParaNota, ErroFiscal,
+module.exports = { estadoRelogio, emitir, cancelar, montarPayload, configFiscal, faltandoNoServidor, ambiente, cpfValido, gtinParaNota, ErroFiscal,
   sondarToken, retentarNotasComErro, problemasFiscais };

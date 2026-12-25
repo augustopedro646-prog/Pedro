@@ -264,6 +264,26 @@ Também avisa o cliente a cada mudança de status dos pedidos (do site e do What
   atendente escreve em ritmo humano e mostra no painel o "aquecimento" de número novo — divulgue
   o número aos poucos nos primeiros dias.
 
+**Consertos de 11 e 17/12 que vieram do Jabá:**
+- Desde 03/12 o WhatsApp manda o Status (story) dos contatos de um jeito que o Baileys 6.7.24 não confirma, e a conexão caía
+  a cada poucos minutos. Agora o robô confirma e a conexão fica de pé.
+- Quando a conexão abre e cai em seguida várias vezes, a espera entre as tentativas cresce (até 1 min) em vez de bater de 2 em
+  2 s pra sempre. O registro (log) mostra data e hora em cada linha e os pedidos de reenvio.
+- O histórico da conversa é só acrescentado: um aviso de pedido gravado enquanto o robô pensava não some mais.
+
+## Avisos no celular (do Jabá)
+
+Pop-up no celular de quem está logado no painel, mesmo com o navegador fechado:
+- **🛍️ Pedido novo pelo site** (pago, ou pra pagar na entrega/retirada): pra administradores e caixas. Tocar abre a aba
+  Pedidos online.
+- **🔒 Caixa fechado**, com as vendas e a sobra/falta no dinheiro: pra administradores.
+
+Como ligar: abra o painel **no celular pelo domínio da loja** (precisa de HTTPS, então só funciona com o túnel e
+`PAINEL_REMOTO=1`). No Início aparece **"Receber aviso neste celular" → Ativar avisos**. No iPhone, antes, adicione o painel
+à Tela de Início (Compartilhar → Adicionar à Tela de Início) e abra pelo ícone. Ao clicar em Sair, o aparelho para de
+receber. Login vencido (12 h) também para. As chaves ficam no `api\.env` (o `npm.cmd run setup` cria uma vez). O conteúdo
+do aviso não passa pelo Google/Apple: o push chega vazio e o celular busca o texto no servidor da loja.
+
 ## Mensagens pros clientes (aba WhatsApp → "Mensagens pros clientes")
 
 Todo dia o sistema procura, sozinho, quem merece uma mensagem:
@@ -390,6 +410,8 @@ com a contadora.
   contadora (nota de devolução).
 - Troca/devolução não mexe na NFC-e original. O vale-troca é controle interno da loja; se a
   contadora pedir nota de devolução pra isso, é à parte.
+- **Relógio do computador** (veio do Jabá): a SEFAZ recusa nota com horário atrasado. Se o relógio do Windows estiver
+  mais de 1 minuto diferente do da Focus NFe, a nota usa o horário da Focus, e o diagnóstico avisa pra acertar a hora.
 - **Vigilância** (veio do Jabá): a cada 10 minutos o servidor tenta de novo, sozinho, as notas das
   últimas 24 h que deram erro ou ficaram pendentes (e, com emissão automática, as vendas que ficaram
   sem nota). Se ainda tiver venda sem nota, aparece uma **faixa no topo do painel** com as vendas;
@@ -596,7 +618,7 @@ e abra **http://localhost:3000** no navegador. Pra parar, feche a janela do Prom
   O código é preso ao "número da instalação". Com atraso, primeiro só aparece um aviso. Depois de 15 dias o aviso
   aparece pra toda a equipe; depois de 30 dias, cadastros (produtos, equipe, configurações) ficam pausados; depois disso,
   não abre caixa novo. **Vender nunca é bloqueado.**
-- **Diagnóstico** (Configurações → Empresa e sistema): banco, disco, cópia de segurança, impressão, nota fiscal, erros.
+- **Diagnóstico** (Configurações → Empresa e sistema): banco, disco, cópia de segurança, impressão, nota fiscal, relógio do computador, erros.
   Gera um relatório pro suporte sem senhas, chaves, telefones nem documentos. Se o sistema nem abrir:
   `C:\SistemaLoja\diagnostico.bat`.
 - **Instalador** (pasta `instalador`):
@@ -615,6 +637,8 @@ e abra **http://localhost:3000** no navegador. Pra parar, feche a janela do Prom
     de mexer (`antes-atualizacao-...`). Se a versão nova falhar, volta sozinho (programa e banco). Se faltar energia no meio,
     é só abrir o mesmo `.exe` de novo: ele desfaz ou termina. Só se a falta de energia for durante a volta do banco
     ele pede o suporte, sem mexer em nada.
+  - **Tirar de um cliente**: `C:\SistemaLoja\desinstalar.bat`. Antes de apagar, faz uma cópia final do banco na Área de
+    Trabalho e confere. Se a cópia falhar, não apaga nada. Recusa qualquer pasta que não seja uma instalação do sistema.
   - Ainda não vão no pacote: o robô do WhatsApp, o túnel/domínio e a NFC-e.
 
 ## Abrir como aplicativo (janela própria, sem barra do navegador)

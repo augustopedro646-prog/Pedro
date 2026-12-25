@@ -800,3 +800,26 @@ CREATE TABLE IF NOT EXISTS instalacao (
   valor JSONB NOT NULL,
   atualizado_em TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Notificação no celular (Web Push, do Jabá em 25/12/2026): aparelhos inscritos (só enquanto o login vale) e avisos.
+CREATE TABLE IF NOT EXISTS push_inscricoes (
+  endpoint TEXT PRIMARY KEY,
+  loja_id INTEGER NOT NULL REFERENCES lojas(id) ON DELETE CASCADE,
+  usuario_id TEXT NOT NULL,
+  usuario_nome TEXT,
+  papel TEXT NOT NULL,
+  valido_ate TIMESTAMPTZ NOT NULL,
+  ultimo_aviso BIGINT NOT NULL DEFAULT 0,
+  atualizado_em TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS push_avisos (
+  id BIGSERIAL PRIMARY KEY,
+  loja_id INTEGER NOT NULL REFERENCES lojas(id) ON DELETE CASCADE,
+  papeis TEXT[] NOT NULL,
+  usuario_id TEXT,
+  titulo TEXT NOT NULL,
+  corpo TEXT,
+  url TEXT,
+  criado_em TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS push_avisos_loja_idx ON push_avisos(loja_id, id);

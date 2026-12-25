@@ -8,6 +8,7 @@
 //   der, a conversa vai pra equipe em vez de o cliente ficar sem resposta.
 const Anthropic = require('@anthropic-ai/sdk');
 const { LOJA_ID, pool } = require('./config');
+const { acrescentarHistorico } = require('./historico');
 const { definicoes, execucoes } = require('./tools');
 
 const MODELO = process.env.BOT_MODELO || process.env.ANTHROPIC_MODEL || 'claude-opus-5-5';
@@ -92,12 +93,10 @@ function montarParaClaude(mensagens) {
   return out;
 }
 
-async function salvarConversa(telefone, mensagens) {
-  const guardar = limparParaGuardar(mensagens).slice(-HISTORICO_MAX);
-  await pool.query(
-    `INSERT INTO bot_conversas (loja_id, telefone, mensagens, atualizado_em) VALUES ($1, $2, $3, now())
-     ON CONFLICT (loja_id, telefone) DO UPDATE SET mensagens = EXCLUDED.mensagens, atualizado_em = now()`,
-    [LOJA_ID, telefone, JSON.stringify(guardar)]);
+// Só ACRESCENTA o que esta resposta produziu (a pergunta do cliente + o que o robô fez e disse): o que outro caminho gravou
+// enquanto o robô pensava (aviso de pedido, fala da equipe) não some mais (do Jabá, checagem de 17/12/2026; ver historico.js).
+async function salvarConversa(telefone, novas) {
+  await acrescentarHistorico(pool, LOJA_ID, telefone, limparParaGuardar(novas), HISTORICO_MAX);
 }
 
 class RecusaDaIA extends Error {}
@@ -106,6 +105,8 @@ class RecusaDaIA extends Error {}
 async function responder(texto, ctx) {
   const historico = await carregarConversa(ctx.telefone);
   const mensagens = montarParaClaude([...historico, { role: 'user', content: texto }]);
+  const inicio = mensagens.length; // daqui pra frente é o que esta resposta acrescenta
+  const novas = (fim) => [{ role: 'user', content: texto }, ...mensagens.slice(inicio, fim)];
   let system = SISTEMA;
   const instrucoes = await instrucoesDoDono();
   if (instrucoes) system += `\n\nInstruções do dono da loja (consulte quando for relevante; não recite por conta própria):\n${instrucoes}`;
@@ -131,7 +132,7 @@ async function responder(texto, ctx) {
     const usos = resposta.content.filter((b) => b.type === 'tool_use');
     if (usos.some((u) => u.name === 'ignorar_mensagem')) {
       await execucoes.ignorar_mensagem((usos.find((u) => u.name === 'ignorar_mensagem').input) || {}, ctx).catch((e) => console.error('ignorar_mensagem:', e.message));
-      await salvarConversa(ctx.telefone, [...mensagens.slice(0, -1)]);
+      await salvarConversa(ctx.telefone, novas(-1));
       return SINAL_IGNORAR;
     }
     if (!usos.length || resposta.stop_reason === 'max_tokens') {
@@ -156,7 +157,7 @@ async function responder(texto, ctx) {
   // A resposta final vai no histórico como texto simples (é o que o cliente leu).
   const ultima = mensagens[mensagens.length - 1];
   if (ultima.role === 'assistant') mensagens[mensagens.length - 1] = { role: 'assistant', content: textoFinal };
-  await salvarConversa(ctx.telefone, mensagens);
+  await salvarConversa(ctx.telefone, novas());
   return textoFinal;
 }
 
