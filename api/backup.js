@@ -14,7 +14,7 @@ if (require.main === module) require('dotenv').config({ path: path.join(__dirnam
 
 const PASTA = process.env.BACKUP_PASTA || path.join(__dirname, '..', 'backups');
 const ARQ_STATUS = path.join(PASTA, 'ultimo-backup.json');
-const PREFIXO = 'loja_gutto_';
+const PREFIXO = /^[a-z0-9_-]{1,30}$/i.test(process.env.BACKUP_PREFIXO || '') ? process.env.BACKUP_PREFIXO : 'loja_gutto_';
 const TZ = process.env.TZ_LOJA || 'America/Fortaleza';
 
 // pg_dump precisa ser da mesma versão do servidor ou mais nova: no Windows pega a maior instalada.

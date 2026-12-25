@@ -790,3 +790,13 @@ ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS desconto_max_pct NUMERIC;
 -- Telefone de verdade do contato do WhatsApp (contatos "@lid" têm o número escondido; o WhatsApp
 -- às vezes informa o real junto da mensagem) — pra achar cadastro, cashback e pedidos da pessoa.
 ALTER TABLE bot_conversas ADD COLUMN IF NOT EXISTS telefone_real TEXT;
+
+-- Produto comercial (vindo do Jabá, 03/12/2026): dados da INSTALAÇÃO inteira (não de uma loja).
+--   empresa: nome que aparece nas telas (sem cadastro = Loja Gutto, nada muda)
+--   licenca: número da instalação, início do teste e código colado (só em instalação nova de cliente)
+--   logo:    logotipo enviado no primeiro uso
+CREATE TABLE IF NOT EXISTS instalacao (
+  chave TEXT PRIMARY KEY,
+  valor JSONB NOT NULL,
+  atualizado_em TIMESTAMPTZ NOT NULL DEFAULT now()
+);

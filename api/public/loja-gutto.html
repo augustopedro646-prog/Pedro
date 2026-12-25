@@ -10,6 +10,7 @@
 <link rel="icon" href="/favicon.ico" sizes="any">
 <link rel="icon" href="/icone-192.png" type="image/png">
 <link rel="apple-touch-icon" href="/icone-192.png">
+<script src="empresa.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700&family=Work+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -147,7 +148,7 @@
 <div id="aviso-topo" class="aviso-topo" style="display:none"></div>
 <header>
   <div class="wrap topo">
-    <a class="marca" href="#" id="marca"><div class="marca-g">G</div><span>Loja Gutto</span></a>
+    <a class="marca" href="#" id="marca"><div class="marca-g" data-empresa-letra>G</div><span data-empresa>Loja Gutto</span></a>
     <button class="btn-topo" id="btn-pedidos" style="display:none" aria-label="Meus pedidos"><svg viewBox="0 0 24 24"><path d="M5 5h14v15H5z M9 9h6M9 13h6M9 17h3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span class="rot-pedidos">Meus pedidos</span></button>
     <a class="btn-topo" id="btn-whats" target="_blank" rel="noopener" style="display:none" aria-label="WhatsApp da loja"><svg viewBox="0 0 24 24"><path d="M4 20l1.3-3.9A8 8 0 1 1 8 19z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></a>
     <button class="btn-topo" id="btn-sacola" aria-label="Sacola"><svg viewBox="0 0 24 24"><path d="M5 8h14l-1.2 11.2a1.8 1.8 0 0 1-1.8 1.6H8a1.8 1.8 0 0 1-1.8-1.6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 10V7a3 3 0 0 1 6 0v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span class="bolinha" id="qtd-sacola" style="display:none"></span></button>
@@ -156,7 +157,7 @@
 
 <main class="wrap">
   <section class="hero">
-    <h1 class="titulo">Moda infantil que acompanha a brincadeira</h1>
+    <h1 class="titulo" id="hero-titulo">Moda infantil que acompanha a brincadeira</h1>
     <p id="hero-sub">Escolha o tamanho e a cor, faça o pedido aqui e retire na loja ou receba em casa.</p>
   </section>
   <div class="busca-linha"><input id="busca" class="busca" type="search" placeholder="Buscar peça: vestido, conjunto, body..." autocomplete="off"></div>
@@ -201,8 +202,10 @@
 
   /* ---------- Vitrine ---------- */
   async function carregarCatalogo() {
-    const r = await api('/loja/catalogo');
+    const [r] = await Promise.all([api('/loja/catalogo'), Promise.race([window.EMPRESA_PRONTA, new Promise(ok => setTimeout(ok, 1500))]).catch(() => {})]);
     state.config = r.config; state.produtos = r.produtos;
+    // loja de outro cliente (produto comercial): o título fala do ramo dela, não da moda infantil da Gutto
+    if (window.EMPRESA && window.EMPRESA.instalacaoPropria) document.getElementById('hero-titulo').textContent = window.EMPRESA.segmento + ' na ' + window.EMPRESA.nomeComercial;
     conciliarSacola();
     const c = r.config;
     const aviso = document.getElementById('aviso-topo');
@@ -211,7 +214,7 @@
     const whats = document.getElementById('btn-whats');
     if (c.whatsapp) { whats.href = 'https://wa.me/55' + c.whatsapp; whats.style.display = ''; }
     document.getElementById('hero-sub').textContent = 'Escolha o tamanho e a cor e faça o pedido aqui' + (c.aceitaRetirada && c.aceitaEntrega ? ': retire na loja ou receba em casa.' : c.aceitaEntrega ? ' — entregamos na sua casa.' : ' e retire na loja.');
-    document.getElementById('rodape').innerHTML = esc(c.nome ? 'Loja ' + c.nome : 'Loja Gutto') + (c.endereco ? ' · ' + esc(c.endereco) : '') + (c.whatsapp ? ' · WhatsApp ' + esc(telefoneBR(c.whatsapp)) : '')
+    document.getElementById('rodape').innerHTML = esc(window.EMPRESA && window.EMPRESA.instalacaoPropria ? window.EMPRESA.nomeComercial : c.nome ? 'Loja ' + c.nome : 'Loja Gutto') + (c.endereco ? ' · ' + esc(c.endereco) : '') + (c.whatsapp ? ' · WhatsApp ' + esc(telefoneBR(c.whatsapp)) : '')
       + (c.trocaDiasSite ? `<div style="margin-top:6px">Trocas em até ${c.trocaDiasSite} dias pras compras pelo site</div>` : '')
       + (c.avaliacaoGoogle ? `<div style="margin-top:8px"><a href="${esc(c.avaliacaoGoogle)}" target="_blank" rel="noopener" id="link-avaliar">⭐ Avalie a loja no Google</a></div>` : '');
     renderVitrine();

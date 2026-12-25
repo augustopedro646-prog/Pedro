@@ -582,6 +582,34 @@ npm start
 e abra **http://localhost:3000** no navegador. Pra parar, feche a janela do Prompt
 (ou Ctrl+C).
 
+## Produto comercial (vender o sistema pra outras lojas) — veio do Jabá
+
+**Na Gutto nada muda.** Tudo abaixo só vale numa instalação nova, feita pelo instalador no computador de outro cliente.
+
+- **Empresa e sistema** (Configurações): nome da loja, nome curto, ramo e domínio. Esse nome aparece no painel, no cupom,
+  nas etiquetas, no site e nas mensagens pros clientes. Sem cadastro, continua "Loja Gutto".
+- **Primeiro uso**: numa instalação vazia, o painel abre a tela `primeiro-uso.html` (só no próprio computador). Ela pede
+  o nome da loja, o ramo, as grades de tamanho, o logotipo (opcional) e o administrador com PIN. Depois disso, nunca mais aparece.
+- **Licença**: 14 dias de teste. Depois, o cliente cola o código em Configurações → Empresa e sistema. Usa o **mesmo
+  par de chaves do Jabá**: a chave privada que está no computador do Jabá gera licença pros dois
+  (`Gerar licenca.bat` do Jabá, ou `node instalador/licencas/gerar-licenca.js --perguntar --chave <chave-privada.pem>`).
+  O código é preso ao "número da instalação". Com atraso, primeiro só aparece um aviso. Depois de 15 dias o aviso
+  aparece pra toda a equipe; depois de 30 dias, cadastros (produtos, equipe, configurações) ficam pausados; depois disso,
+  não abre caixa novo. **Vender nunca é bloqueado.**
+- **Diagnóstico** (Configurações → Empresa e sistema): banco, disco, cópia de segurança, impressão, nota fiscal, erros.
+  Gera um relatório pro suporte sem senhas, chaves, telefones nem documentos. Se o sistema nem abrir:
+  `C:\SistemaLoja\diagnostico.bat`.
+- **Instalador** (pasta `instalador`):
+  - **Montar o pacote**, no computador da Gutto:
+    `node instalador\montar-pacote.js --saida C:\pacotes\v1 --assinar <chave-privada.pem>`.
+    Ele leva o Node, o PostgreSQL e o NSSM desse computador. Nunca leva o `.env`, dados ou cópias de segurança da Gutto
+    (uma varredura reprova o pacote se aparecer). Ponha antes o `vc_redist.x64.exe` do Jabá em `instalador\terceiros\`.
+  - **No cliente**: copiar a pasta e dar dois cliques em `instalar.bat`. Instala em `C:\SistemaLoja` com os serviços
+    `SistemaLojaBanco` e `SistemaLoja`, e as cópias de segurança de hora em hora ficam em `C:\SistemaLoja\backups`.
+  - **Atualizar um cliente**: pacote novo (assinado) → `atualizar.bat`. Ele faz uma cópia de segurança antes de mexer;
+    se a versão nova falhar, volta sozinho (programa e banco).
+  - Ainda não vão no pacote: o robô do WhatsApp, o túnel/domínio e a NFC-e.
+
 ## Abrir como aplicativo (janela própria, sem barra do navegador)
 
 **Jeito recomendado — instalar pelo Edge/Chrome**: abra http://localhost:3000 no Edge,

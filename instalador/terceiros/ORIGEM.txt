@@ -1,0 +1,3 @@
+Coloque aqui o vc_redist.x64.exe (Microsoft Visual C++ 2015-2022 Redistributable, x64) — o MESMO que está no computador do Jabá
+em instalador\terceiros\ (baixado de https://aka.ms/vs/17/release/vc_redist.x64.exe). O montar-pacote.js só aceita o arquivo com
+assinatura digital válida da Microsoft. Ele não vai pro GitHub (está no .gitignore).

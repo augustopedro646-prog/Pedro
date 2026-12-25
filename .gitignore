@@ -8,3 +8,7 @@ backups/
 cloudflared/cloudflared.exe
 cloudflared/config.yml
 cloudflared/*.log
+
+# Produto comercial: pacotes montados e instaladores de terceiros ficam só no computador
+pacotes/
+instalador/terceiros/*.exe

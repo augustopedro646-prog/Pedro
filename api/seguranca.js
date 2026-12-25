@@ -13,6 +13,7 @@
 const DE_FORA_PERMITIDO = [
   /^\/$/, /^\/loja\/?$/, /^\/loja-gutto\.html$/, /^\/favicon\.ico$/, /^\/icone-(192|512)\.png$/,
   /^\/api\/health$/,
+  /^\/empresa\.js$/, /^\/api\/empresa(\/logo)?$/, // nome e logotipo da loja (produto comercial)
   /^\/api\/lojas\/\d+\/loja\//,
   /^\/api\/lojas\/\d+\/fotos\/[^/]+$/,
 ];

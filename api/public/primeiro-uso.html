@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="pt-BR" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="google" content="notranslate">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Configuração inicial</title>
+<style>
+:root{--fundo:#FFF8F0;--cartao:#fff;--texto:#2B2B2E;--fraco:#6B6660;--linha:#EADFD3;--marca:#E8664A;--marca-forte:#C9502F;--erro:#B3261E;--ok:#2F7D5B;}
+@media (prefers-color-scheme: dark){:root{--fundo:#1B1A19;--cartao:#252321;--texto:#F2EDE8;--fraco:#B5ADA5;--linha:#3A3633;--marca:#F07E62;--marca-forte:#F07E62;--erro:#FF8A80;--ok:#6FCF97;}}
+*{box-sizing:border-box;}
+body{margin:0;background:var(--fundo);color:var(--texto);font:16px/1.45 system-ui,"Segoe UI",Roboto,sans-serif;}
+main{max-width:620px;margin:0 auto;padding:28px 16px 48px;}
+h1{font-size:26px;margin:0 0 4px;}
+.sub{color:var(--fraco);margin:0 0 20px;}
+section{background:var(--cartao);border:1px solid var(--linha);border-radius:14px;padding:18px;margin-bottom:14px;}
+h2{font-size:17px;margin:0 0 12px;}
+label{display:block;font-weight:600;font-size:14px;margin:12px 0 4px;}
+label:first-of-type{margin-top:0;}
+input[type=text],input[type=password]{width:100%;padding:11px 12px;border:1px solid var(--linha);border-radius:9px;background:var(--cartao);color:var(--texto);font:inherit;}
+.dica{color:var(--fraco);font-size:13px;margin-top:4px;}
+.grades{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px;}
+.grade{display:flex;gap:8px;align-items:flex-start;border:1px solid var(--linha);border-radius:10px;padding:10px;font-weight:400;margin:0;cursor:pointer;}
+.grade b{display:block;font-size:14px;} .grade span{color:var(--fraco);font-size:12px;}
+.duas{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+@media (max-width:480px){.duas{grid-template-columns:1fr;}}
+.logo-linha{display:flex;gap:12px;align-items:center;}
+#logo-previa{width:56px;height:56px;border-radius:12px;border:1px solid var(--linha);object-fit:contain;background:#fff;display:none;}
+button{font:inherit;font-weight:700;border-radius:10px;border:1px solid var(--marca);padding:13px 16px;cursor:pointer;background:var(--marca);color:#fff;width:100%;}
+button.leve{background:transparent;color:var(--marca-forte);width:auto;padding:8px 12px;}
+button:disabled{opacity:.55;cursor:default;}
+input:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid var(--marca);outline-offset:1px;}
+#aviso{color:var(--erro);font-weight:600;min-height:1.4em;margin:10px 0;}
+.pronto{text-align:center;} .pronto h2{color:var(--ok);font-size:22px;}
+a{color:var(--marca-forte);font-weight:700;}
+[hidden]{display:none !important;}
+</style>
+</head>
+<body>
+<main>
+  <div id="carregando"><p>Conferindo a instalação…</p></div>
+
+  <form id="form" hidden novalidate>
+    <h1>Bem-vindo ao sistema</h1>
+    <p class="sub">Responda estas perguntas uma vez só. Tudo dá pra mudar depois em Configurações.</p>
+
+    <section>
+      <h2>Sua loja</h2>
+      <label for="nome">Nome da loja</label>
+      <input type="text" id="nome" maxlength="60" autocomplete="organization" placeholder="Ex.: Maria Modas">
+      <label for="segmento">Ramo</label>
+      <input type="text" id="segmento" maxlength="40" list="ramos" placeholder="Ex.: Moda feminina">
+      <datalist id="ramos"><option>Moda infantil</option><option>Moda feminina</option><option>Moda masculina</option><option>Moda praia</option><option>Moda fitness</option><option>Calçados</option><option>Acessórios</option><option>Moda</option></datalist>
+      <label for="logo">Logotipo (opcional)</label>
+      <div class="logo-linha"><img id="logo-previa" alt="Prévia do logotipo"><input type="file" id="logo" accept="image/png,image/jpeg"></div>
+      <div class="dica">PNG ou JPG de até 300 KB. Sem logotipo, o sistema usa a inicial do nome.</div>
+    </section>
+
+    <section>
+      <h2>Tamanhos que você vende</h2>
+      <div class="grades" id="grades"></div>
+      <div class="dica">Marque as grades que servem pra sua loja. Dá pra criar outras no cadastro de produto.</div>
+    </section>
+
+    <section>
+      <h2>Você (administrador)</h2>
+      <label for="admin-nome">Seu nome</label>
+      <input type="text" id="admin-nome" maxlength="40" autocomplete="name">
+      <div class="duas">
+        <div><label for="pin">PIN (4 números)</label><input type="password" id="pin" inputmode="numeric" maxlength="4" autocomplete="new-password"></div>
+        <div><label for="pin2">Repita o PIN</label><input type="password" id="pin2" inputmode="numeric" maxlength="4" autocomplete="new-password"></div>
+      </div>
+      <div class="dica">É com ele que você entra no sistema. Depois você cadastra a equipe em Equipe.</div>
+    </section>
+
+    <div id="aviso" role="alert"></div>
+    <button type="submit" id="enviar">Configurar a loja</button>
+  </form>
+
+  <section id="pronto" class="pronto" hidden>
+    <h2>Pronto!</h2>
+    <p id="pronto-texto"></p>
+    <p class="sub">Próximos passos: cadastre os produtos (Estoque → Novo produto, ou importar planilha), a equipe (Equipe) e as impressoras (Configurações → Impressoras).</p>
+    <button type="button" id="entrar">Entrar no sistema</button>
+  </section>
+
+  <section id="fechado" hidden><p id="fechado-texto"></p><p><a href="/painel-gutto.html">Ir para o sistema</a></p></section>
+</main>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var logo = '';
+  function mostrar(id) { ['carregando', 'form', 'pronto', 'fechado'].forEach(function (x) { $(x).hidden = x !== id; }); }
+  function fechado(texto) { $('fechado-texto').textContent = texto; mostrar('fechado'); }
+
+  fetch('/api/primeiro-uso', { cache: 'no-store' }).then(function (r) {
+    if (r.status === 403) { fechado('A configuração inicial só pode ser feita no próprio computador onde o sistema foi instalado (endereço http://localhost:3000).'); return null; }
+    if (!r.ok) throw new Error();
+    return r.json();
+  }).then(function (d) {
+    if (!d) return;
+    if (!d.necessario) { fechado('Este sistema já está configurado.'); return; }
+    d.grades.forEach(function (g) {
+      var l = document.createElement('label'); l.className = 'grade';
+      var c = document.createElement('input'); c.type = 'checkbox'; c.value = g.id; c.checked = g.id === 'adulto';
+      var t = document.createElement('div'); var b = document.createElement('b'); b.textContent = g.nome; var s = document.createElement('span'); s.textContent = g.tamanhos.join(' · ');
+      t.appendChild(b); t.appendChild(s); l.appendChild(c); l.appendChild(t); $('grades').appendChild(l);
+    });
+    mostrar('form'); $('nome').focus();
+  }).catch(function () { fechado('O sistema não respondeu. Espere um minuto e atualize a página.'); });
+
+  $('logo').onchange = function () {
+    var f = this.files[0]; logo = ''; $('logo-previa').style.display = 'none'; $('aviso').textContent = '';
+    if (!f) return;
+    if (!/^image\/(png|jpeg)$/.test(f.type) || f.size > 300 * 1024) { $('aviso').textContent = 'O logotipo precisa ser PNG ou JPG de até 300 KB.'; this.value = ''; return; }
+    var leitor = new FileReader();
+    leitor.onload = function () { var u = String(leitor.result); logo = u.slice(u.indexOf(',') + 1); $('logo-previa').src = u; $('logo-previa').style.display = 'block'; };
+    leitor.readAsDataURL(f);
+  };
+
+  $('form').onsubmit = function (ev) {
+    ev.preventDefault();
+    $('aviso').textContent = '';
+    if ($('pin').value !== $('pin2').value) { $('aviso').textContent = 'Os dois PINs não são iguais.'; return; }
+    var grades = [].slice.call(document.querySelectorAll('#grades input:checked')).map(function (c) { return c.value; });
+    var corpo = { loja: { nome: $('nome').value, segmento: $('segmento').value }, grades: grades, admin: { nome: $('admin-nome').value, pin: $('pin').value } };
+    if (logo) corpo.logo = logo;
+    $('enviar').disabled = true; $('enviar').textContent = 'Configurando…';
+    fetch('/api/primeiro-uso', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+      .then(function (x) {
+        $('enviar').disabled = false; $('enviar').textContent = 'Configurar a loja';
+        if (!x.ok) { $('aviso').textContent = x.j.erro || 'Não deu certo. Tente de novo.'; return; }
+        try { localStorage.removeItem('empresa-v1'); localStorage.removeItem('gutto-sessao'); } catch (e) {}
+        $('pronto-texto').textContent = x.j.loja + ' está configurada. Entre com o seu PIN.';
+        mostrar('pronto');
+      })
+      .catch(function () { $('enviar').disabled = false; $('enviar').textContent = 'Configurar a loja'; $('aviso').textContent = 'O sistema não respondeu. Tente de novo.'; });
+  };
+  $('entrar').onclick = function () { location.href = '/painel-gutto.html'; };
+})();
+</script>
+</body>
+</html>

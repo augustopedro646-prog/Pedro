@@ -39,6 +39,9 @@ app.use(require('compression')());
 // Só a leitura de nota recebe arquivo grande (fotos/PDF em base64); o resto fica no limite pequeno.
 const jsonPadrao = express.json({ limit: '1mb' });
 app.use((req, res, next) => (req.path.endsWith('/compras/ler-nota') || req.path.endsWith('/imprimir') || req.path.endsWith('/produtos/importar-planilha') || /\/produtos\/[^/]+\/fotos$/.test(req.path) ? next() : jsonPadrao(req, res, next)));
+// Produto comercial (do Jabá): nome da empresa e ícones da loja do cliente. Na Gutto nada muda (sem cadastro = Loja Gutto).
+const empresaInfo = require('./empresa').criar({ pool });
+require('./logo').registrarLogo(app, { pool, empresa: empresaInfo }); // antes dos arquivos: troca os ícones numa instalação de cliente
 app.use(express.static(path.join(__dirname, 'public')));
 app.get('/', (req, res) => res.redirect('/painel-gutto.html'));
 app.get('/loja', (req, res) => res.redirect('/loja-gutto.html'));
@@ -151,6 +154,13 @@ function auth(...papeis) {
 }
 const qualquer = auth();
 const admin = auth('administrador');
+
+/* ---------- Produto comercial (trazido do Jabá): licença, empresa, primeiro uso, diagnóstico ---------- */
+// Na Gutto: sem chave pública e sem "instalação própria", a licença não existe e o primeiro uso nunca aparece.
+const licenca = require('./licenca').registrarLicenca(app, { pool, admin, json: (req, res, next) => next() });
+require('./empresa').registrarEmpresa(app, { pool, admin, rota, empresa: empresaInfo });
+require('./primeiro-uso').registrarPrimeiroUso(app, { pool, empresa: empresaInfo, json: (req, res, next) => next() });
+require('./diagnostico').registrarDiagnostico(app, { pool, admin, licenca: licenca.situacao, impressao, fiscal, backup });
 
 const PAPEIS = ['administrador', 'caixa'];
 const FORMAS_PAGAMENTO = ['Dinheiro', 'Débito', 'Crédito', 'Pix', 'Cashback', 'Vale-troca', 'Crediário'];
@@ -3744,7 +3754,7 @@ app.use((err, req, res, next) => {
 
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
-  console.log('API da Loja Gutto rodando na porta ' + PORT);
+  console.log('API da loja rodando na porta ' + PORT);
   backup.agendar();
   // Sugere as mensagens do dia sozinho (de 3 em 3 horas), mesmo sem ninguém abrir a tela —
   // assim o envio automático (se ligado) e o aviso do Início funcionam.

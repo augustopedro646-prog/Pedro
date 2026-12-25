@@ -1,0 +1,30 @@
+INSTALAÇÃO DO SISTEMA DA LOJA
+
+1. Copie esta pasta inteira para o computador do caixa (Windows 10 ou 11, 64 bits).
+2. Dê dois cliques em instalar.bat e responda "Sim" quando o Windows pedir permissão.
+3. Espere aparecer PRONTO. O navegador abre a tela de primeiro uso.
+4. Preencha o nome da loja, o ramo, os tamanhos que vende, o seu nome e o seu PIN.
+5. Entre no sistema e cadastre os produtos, a equipe e as impressoras (Configurações → Impressoras).
+
+O sistema funciona 14 dias em teste. Para continuar, abra Configurações → Empresa e sistema, informe ao suporte o
+"número desta instalação" e cole o código de licença que receber. As vendas nunca são bloqueadas.
+
+QUANDO ALGO NÃO FUNCIONA
+No sistema, como administrador: Configurações → Empresa e sistema → Diagnóstico → "Salvar relatório pro suporte".
+Se o sistema nem abrir, dê dois cliques em C:\SistemaLoja\diagnostico.bat. Os dois geram um relatório sem senhas.
+
+ATUALIZAR UM SISTEMA JÁ INSTALADO (fora do horário de atendimento)
+Copie o pacote NOVO para o computador e dê dois cliques em atualizar.bat. Ele faz a cópia de segurança, troca a versão e
+confere. Se algo falhar, volta sozinho para a versão anterior.
+
+O que fica instalado:
+- pasta C:\SistemaLoja
+- serviço do Windows "SistemaLojaBanco" (banco de dados, só acessível neste computador)
+- serviço do Windows "SistemaLoja" (o sistema, no endereço http://localhost:3000)
+- cópia de segurança automática de hora em hora em C:\SistemaLoja\backups. Para ter uma cópia fora do computador,
+  coloque BACKUP_COPIA=<pasta do OneDrive/Google Drive ou HD externo> em C:\SistemaLoja\app\api\.env e reinicie.
+
+Se algo der errado, nada é instalado por cima de uma instalação existente. Envie ao suporte a mensagem que aparecer na tela
+e a pasta C:\SistemaLoja\logs.
+
+Ainda NÃO vem neste pacote: robô de WhatsApp, acesso de fora da loja (túnel/domínio) e emissão de nota fiscal (NFC-e).

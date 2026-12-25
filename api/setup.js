@@ -85,6 +85,15 @@ async function main() {
   await pool.query(schema);
   console.log('Schema aplicado.');
 
+  // Instalação nova de OUTRO cliente (produto comercial, feita pelo instalador): só as tabelas. A loja e o administrador
+  // são criados na tela de primeiro uso — nada da Gutto (loja, equipe, PINs) entra lá.
+  if (process.env.INSTALACAO_VAZIA === '1') {
+    console.log('Instalação nova: a loja e o administrador são criados na tela de primeiro uso.');
+    console.log('\nTudo pronto.');
+    await pool.end();
+    return;
+  }
+
   const { rows: lojasExistentes } = await pool.query('SELECT id FROM lojas LIMIT 1');
   let lojaId;
   if (lojasExistentes.length) {
